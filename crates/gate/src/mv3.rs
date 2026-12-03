@@ -87,12 +87,34 @@ impl<'a> Parser<'a> {
                         b'b' => out.push('\u{8}'), b'f' => out.push('\u{c}'), b'n' => out.push('\n'),
                         b'r' => out.push('\r'), b't' => out.push('\t'),
                         b'u' => {
-                            let h = self.b.get(self.i..self.i + 4)
-                                .and_then(|s| std::str::from_utf8(s).ok())
-                                .and_then(|s| u16::from_str_radix(s, 16).ok())
-                                .ok_or_else(|| Mv3Error::Malformed("bad unicode escape".into()))?;
-                            self.i += 4;
-                            if let Some(ch) = char::from_u32(h as u32) { out.push(ch); }
+                            let read_u16 = |p: &mut Parser<'a>| -> Result<u16, Mv3Error> {
+                                let h = p.b.get(p.i..p.i + 4)
+                                    .and_then(|s| std::str::from_utf8(s).ok())
+                                    .and_then(|s| u16::from_str_radix(s, 16).ok())
+                                    .ok_or_else(|| Mv3Error::Malformed("bad unicode escape".into()))?;
+                                p.i += 4;
+                                Ok(h)
+                            };
+                            let first = read_u16(self)?;
+                            let code = if (0xD800..=0xDBFF).contains(&first) {
+                                // 高代理项：必须紧跟 \uDC00..\uDFFF 低代理项，否则是非法 JSON。
+                                if self.b.get(self.i..self.i + 2) != Some(b"\\u") {
+                                    return Err(Mv3Error::Malformed("missing low surrogate".into()));
+                                }
+                                self.i += 2;
+                                let second = read_u16(self)?;
+                                if !(0xDC00..=0xDFFF).contains(&second) {
+                                    return Err(Mv3Error::Malformed("bad low surrogate".into()));
+                                }
+                                0x10000 + (((first as u32) - 0xD800) << 10) + ((second as u32) - 0xDC00)
+                            } else if (0xDC00..=0xDFFF).contains(&first) {
+                                return Err(Mv3Error::Malformed("unexpected low surrogate".into()));
+                            } else {
+                                first as u32
+                            };
+                            let ch = char::from_u32(code)
+                                .ok_or_else(|| Mv3Error::Malformed("bad unicode codepoint".into()))?;
+                            out.push(ch);
                         }
                         _ => return Err(Mv3Error::Malformed("bad escape".into())),
                     }
@@ -404,6 +426,16 @@ mod tests {
           "permissions": ["someFutureApi", "notifications"]
         }"#).unwrap();
         assert!(m.to_capabilities().is_empty());
+    }
+
+    #[test]
+    fn unicode_surrogate_pair_is_preserved() {
+        // JSON 的 \uD83D\uDE00 是一个非 BMP 字符（😀）；解析器此前把两个
+        // 孤立代理单元都当 char::from_u32 失败丢弃，manifest 名称会静默变空。
+        let m = Mv3Manifest::parse(r#"{
+          "manifest_version": 3, "name": "X \uD83D\uDE00", "version": "1"
+        }"#).unwrap();
+        assert_eq!(m.name, "X \u{1F600}");
     }
 
     #[test]
