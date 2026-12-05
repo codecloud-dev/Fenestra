@@ -8,6 +8,7 @@
 - `scripts/browser_smoke.mjs`：真实 Chromium 冒烟测试，断言 UI 启动、页面加载、src 正确、前进后退、多标签隔离、无运行时异常，并产出截图。
 ### 修复
 - Tauri 默认能力此前未授予 webview 创建权限，窗口内嵌网页不可用；补 `core:webview` 最小权限集。
+- Windows 桌面包构建此前因缺 `icons/icon.ico` 失败（tauri-build 生成 Windows 资源文件必需）；从既有 PNG 生成多尺寸 ICO 并在 `bundle.icon` 显式声明。CI `Desktop Build` 对 tag 实跑验证。
 ### 说明
 - 渲染引擎替换（`RenderEngine` trait / Servo 插件）仍是 Stage 1 扩展点，未声称已接入 Servo。
 
