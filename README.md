@@ -63,7 +63,7 @@ Fenestra 是一个**极小的浏览器空壳**：窗口、地址栏、标签页�
 | 📄 文档 / 链接 / 命名守门 | ✅ 本地真跑通过 | `python3 scripts/check-docs.py` → 通过 |
 | 🪟 Tauri 2 外壳 [apps/shell/src-tauri](./apps/shell/src-tauri/) | ⚠️ **本地未编译** | 本沙箱缺 `libwebkit2gtk-4.1-dev`；由 CI 安装系统依赖后真编译（`cargo build`），本地不假装编译过 |
 | 🔗 端到端集成（Rust 闸门 ↔ TS 运行时 ↔ Tauri IPC ↔ Svelte UI） | ⬜ 尚未打通 | 各包当前独立跑通；对接是下一步，暂无验收 |
-| 🌐 打开真实网页 / 渲染引擎替换 | ✅ 窗口内加载已打通 | 输入 http(s) 后在窗口内真实加载（Tauri 原生 `<webview>`，预览降级 `<iframe>`）；`browser:smoke` 真机断言；渲染引擎替换点保留 |
+| 🌐 打开真实网页 / 渲染引擎替换 | ✅ 窗口内加载已打通 | 输入 http(s) 后在窗口内真实加载（Tauri 原生 `<webview>`，预览降级 `<iframe>`）；`browser:smoke` 真机断言；渲染引擎替换点保留。目标站若返回 `X-Frame-Options` / CSP `frame-ancestors` 禁止被嵌入，会显示空白，这是站点策略而非本壳限制 |
 | 🔒 敏感操作授权弹窗 / 权限数据接真闸门 | ⬜ 未做 | 插件管理页当前使用本地镜像数据 |
 
 **一句话**：安全闸门、插件生命周期、前端壳这三块「本体」已真跑通并有测试；把它们串成一个能打开真实网页、能弹授权框的完整浏览器，还没做完。
