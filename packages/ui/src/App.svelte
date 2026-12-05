@@ -2,6 +2,20 @@
   import { onMount, tick } from 'svelte'
   import { rubberBand } from './gesture.js'
 
+  // 内容区真正加载网页：Tauri 原生 <webview> 不受目标站 X-Frame-Options 限制，
+  // 普通浏览器（预览 / 单测）降级 <iframe>，两种环境都能演示与验证加载。
+  const isTauri =
+    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  function webUrl(raw: string): string | null {
+    if (!/^https?:\/\//i.test(raw)) return null
+    try {
+      const u = new URL(raw)
+      return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null
+    } catch {
+      return null
+    }
+  }
+
   // ==========================================================================
   // 状态：一个极简浏览器壳的数据模型。
   // 权限数据来自 Rust 闸门（默认拒绝 + 最小权限交集），此处是前端壳的本地镜像，
@@ -614,23 +628,43 @@
           </div>
         </section>
       {:else}
-        <section class="page">
-          <div class="page__tag">系统 WebView · 引擎可替换</div>
-          <h1 class="page__title">{activeTab.title}</h1>
-          <p class="page__url">{activeTab.url}</p>
-          {#if activeTab.url.startsWith(SEARCH_PREFIX)}
-            <p class="page__note">
-              搜索词交由「官方默认新标签页」插件路由，当前为前端壳状态占位，未发起任何网络请求。
-            </p>
-          {:else}
-            <p class="page__note">
-              当前壳只呈现地址与权限状态，不在窗口内加载网页；点击下方按钮交给系统浏览器打开。
-            </p>
-            <button class="page__open" onclick={() => activeTab && openExternal(activeTab.url)}>
-              用系统浏览器打开
-            </button>
-          {/if}
-        </section>
+        <!-- 能上网页：http(s) 在窗口内真实加载；非 http(s)（含搜索占位）仍走说明页。 -->
+        {#if webUrl(activeTab.url)}
+          <section class="page-frame" aria-label="网页内容">
+            {#if isTauri}
+              <webview
+                class="page-webview"
+                src={webUrl(activeTab.url) ?? ''}
+                title={activeTab.title}
+              ></webview>
+            {:else}
+              <iframe
+                class="page-webview"
+                src={webUrl(activeTab.url) ?? ''}
+                title={activeTab.title}
+                loading="eager"
+              ></iframe>
+            {/if}
+          </section>
+        {:else}
+          <section class="page">
+            <div class="page__tag">系统 WebView · 引擎可替换</div>
+            <h1 class="page__title">{activeTab.title}</h1>
+            <p class="page__url">{activeTab.url}</p>
+            {#if activeTab.url.startsWith(SEARCH_PREFIX)}
+              <p class="page__note">
+                搜索词交由「官方默认新标签页」插件路由，当前为前端壳状态占位，未发起任何网络请求。
+              </p>
+            {:else}
+              <p class="page__note">
+                当前地址不是 http(s) 网页，窗口内不加载；可交给系统浏览器处理。
+              </p>
+              <button class="page__open" onclick={() => activeTab && openExternal(activeTab.url)}>
+                用系统浏览器打开
+              </button>
+            {/if}
+          </section>
+        {/if}
       {/if}
     {/if}
   </main>

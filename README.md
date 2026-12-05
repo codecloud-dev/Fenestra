@@ -63,7 +63,7 @@ Fenestra 是一个**极小的浏览器空壳**：窗口、地址栏、标签页�
 | 📄 文档 / 链接 / 命名守门 | ✅ 本地真跑通过 | `python3 scripts/check-docs.py` → 通过 |
 | 🪟 Tauri 2 外壳 [apps/shell/src-tauri](./apps/shell/src-tauri/) | ⚠️ **本地未编译** | 本沙箱缺 `libwebkit2gtk-4.1-dev`；由 CI 安装系统依赖后真编译（`cargo build`），本地不假装编译过 |
 | 🔗 端到端集成（Rust 闸门 ↔ TS 运行时 ↔ Tauri IPC ↔ Svelte UI） | ⬜ 尚未打通 | 各包当前独立跑通；对接是下一步，暂无验收 |
-| 🌐 打开真实网页 / 渲染引擎替换 | ⬜ 未做 | UI 包为状态占位；渲染由系统 WebView 承载，Servo 为 Stage 1 可替换插件 |
+| 🌐 打开真实网页 / 渲染引擎替换 | ✅ 窗口内加载已打通 | 输入 http(s) 后在窗口内真实加载（Tauri 原生 `<webview>`，预览降级 `<iframe>`）；`browser:smoke` 真机断言；渲染引擎替换点保留 |
 | 🔒 敏感操作授权弹窗 / 权限数据接真闸门 | ⬜ 未做 | 插件管理页当前使用本地镜像数据 |
 
 **一句话**：安全闸门、插件生命周期、前端壳这三块「本体」已真跑通并有测试；把它们串成一个能打开真实网页、能弹授权框的完整浏览器，还没做完。
@@ -131,7 +131,7 @@ CI 的 `license-guard` job 用 [scripts/check-licenses.sh](./scripts/check-licen
 
 | # | 事 | 做了什么 | 怎么验收（真实可跑的命令） | 当前状态 |
 | --- | --- | --- | --- | --- |
-| 1 | 窗口 + 地址栏 + 输入 URL 打开网页 + 前进 / 后退 / 刷新 | [packages/ui](./packages/ui/) 实现地址栏、前进 / 后退 / 刷新、新标签页的真实状态机；[apps/shell/src-tauri](./apps/shell/src-tauri/) 提供窗口与系统 WebView | `pnpm --filter @fenestra/ui build`（通过）；窗口由 CI `shell` job 编译 | **部分**：状态机已跑通；打开真实网页由 WebView 承载，端到端未打通 |
+| 1 | 窗口 + 地址栏 + 输入 URL 打开网页 + 前进 / 后退 / 刷新 | [packages/ui](./packages/ui/) 实现地址栏、前进 / 后退 / 刷新、新标签页的真实状态机；http(s) 在窗口内由 `<webview>`/`<iframe>` 加载；[apps/shell/src-tauri](./apps/shell/src-tauri/) 提供窗口与可替换渲染引擎接口 | `pnpm --filter @fenestra/ui build`（通过）；`node scripts/browser_smoke.mjs`（8 项真机断言通过） | **已打通窗口内加载**：输入网址即加载页面；渲染引擎替换仍是 Stage 1 扩展点 |
 | 2 | 最小 Cordis 插件系统：加载 / 启用 / 禁用 / 卸载，卸载逆序回滚无残留；现装现跑不重启 | [packages/core](./packages/core/) 的 `PluginRuntime` + Cordis 4 可逆 effect | `pnpm --filter @fenestra/core test` → **11 用例**（逆序回滚 LIFO、热装不重启、无残留、多插件隔离等） | ✅ **核心已实现并有测试** |
 | 3 | 最小安全闸门：核心能力统一权限检查，未声明直接拒绝，敏感操作弹清晰授权框 | [crates/gate](./crates/gate/) 实现默认拒绝、最小权限交集、`Untrusted<T>` 出站重校验、可逆登记 | `cargo test -p fenestra-gate` → **18 用例**；`cargo clippy -D warnings` | **部分**：闸门本体已实现并有测试；授权弹窗与 TS↔Rust 对接未做 |
 | 4 | 官方默认新标签页插件 + 示例插件替换它、卸载自动恢复 | `newtab` 与 `example-replace` 插件源码（同名 `ui/newtab` 服务覆盖，靠 Cordis 可逆登记恢复默认） | `pnpm run plugins:typecheck`（通过） | **部分**：插件源码已有；「替换 / 卸载恢复」端到端演示未写成测试 |

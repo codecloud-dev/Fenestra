@@ -32,3 +32,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# ---- 本地测试产物（截图等）----
+artifacts/
