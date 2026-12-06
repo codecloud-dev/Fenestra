@@ -44,7 +44,7 @@ Fenestra 是一个**极小的浏览器空壳**：窗口、地址栏、标签页�
 - **层 A（真开源）**：内核、权限闸门、能力仲裁、插件运行时、FEP 规范、示例插件 —— 自撰的宽松开源许可。
 - **层 B（源码可见 / 商用付费）**：官方增值插件、未来企业版 —— FSL v1.0。
 
-本项目当前处于 **Stage 1：推翻重写后的脚手架 + 可验证的最小链路**。方向定稿见仓库外的 `Fenestra_v0.1_方向定稿_2026-11-15.md`（§9 授权开工）。下表把「做到哪一步」说清楚，**不吹牛、不写没跑过的性能数字、不承诺工期**。
+本项目当前处于 **Stage 1：四层闭环已打通并清账**（版本 `0.3.0`）；Stage 2 的 MV3 清单固定映射已先行落地，完整三家运行时兼容仍未完成。方向定稿见仓库外的 `Fenestra_v0.1_方向定稿_2026-11-15.md`（§9 授权开工）。下表把「做到哪一步」说清楚，**不吹牛、不写没跑过的性能数字、不承诺工期**。
 
 ---
 
@@ -55,20 +55,23 @@ Fenestra 是一个**极小的浏览器空壳**：窗口、地址栏、标签页�
 | 模块 / 事项 | 状态 | 证据（真实命令与结果） |
 | --- | --- | --- |
 | 🧱 monorepo 脚手架（pnpm + Cargo workspace） | ✅ 已落地 | 目录见下节 |
-| 🔐 Rust 权限闸门 [crates/gate](./crates/gate/) | ✅ 本地真跑通过 | `cargo test -p fenestra-gate` → **18 passed / 0 failed**；`cargo clippy -D warnings` → 通过 |
-| 🧩 Cordis 4 插件运行时 [packages/core](./packages/core/) | ✅ 本地真跑通过 | `pnpm --filter @fenestra/core test` → **11 passed / 0 failed**；typecheck → exit 0 |
-| 🖼️ Svelte 5 + Vite 8 前端壳 [packages/ui](./packages/ui/) | ✅ 本地构建通过 | `pnpm --filter @fenestra/ui build` → vite 8.3.8，110 modules，**exit 0** |
+| 🔐 Rust 权限闸门 [crates/gate](./crates/gate/) | ✅ 本地真跑通过 | `cargo test --all-features` → **38 passed / 0 failed**；`cargo clippy -D warnings` → 通过 |
+| 🧩 Cordis 4 插件运行时 [packages/core](./packages/core/) | ✅ 本地真跑通过 | `pnpm --filter @fenestra/core test` → **15 passed / 0 failed**；typecheck → exit 0 |
+| 🖼️ Svelte 5 + Vite 8 前端壳 [packages/ui](./packages/ui/) | ✅ 本地构建 + 测试通过 | `pnpm build` → vite 8.3.8，117 modules，exit 0；`pnpm --filter @fenestra/ui test` → **11 passed** |
 | 🔌 三个示例插件 [packages/plugins](./packages/plugins/) | ✅ 类型检查通过 | `pnpm run plugins:typecheck` → **3/3 Done** |
 | ⚖️ 双许可守门 | ✅ 本地真跑通过 | `bash scripts/check-licenses.sh` → 通过 |
 | 📄 文档 / 链接 / 命名守门 | ✅ 本地真跑通过 | `python3 scripts/check-docs.py` → 通过 |
 | 🪟 Tauri 2 外壳 [apps/shell/src-tauri](./apps/shell/src-tauri/) | ⚠️ **本地未编译** | 本沙箱缺 `libwebkit2gtk-4.1-dev`；由 CI 安装系统依赖后真编译（`cargo build`），本地不假装编译过 |
-| 🔗 端到端集成（Rust 闸门 ↔ TS 运行时 ↔ Tauri IPC ↔ Svelte UI） | ⬜ 尚未打通 | 各包当前独立跑通；对接是下一步，暂无验收 |
+| 🔗 端到端集成（Rust 闸门 ↔ TS 运行时 ↔ Tauri IPC ↔ Svelte UI） | ✅ 已打通最小闭环 | 运行时 `GateBridge` 声明 / 撤销 → Tauri IPC → 闸门裁决 → UI `gate_snapshot` 读回；`pnpm test` 全绿 |
 | 🌐 打开真实网页 / 渲染引擎替换 | ✅ 窗口内加载已打通 | 输入 http(s) 后在窗口内真实加载（Tauri 原生 `<webview>`，预览降级 `<iframe>`）；`browser:smoke` 真机断言；渲染引擎替换点保留。目标站若返回 `X-Frame-Options` / CSP `frame-ancestors` 禁止被嵌入，会显示空白，这是站点策略而非本壳限制 |
-| 🔒 敏感操作授权弹窗 / 权限数据接真闸门 | ⬜ 未做 | 插件管理页当前使用本地镜像数据 |
+| 🔒 敏感操作授权弹窗 / 权限数据接真闸门 | ✅ 已实现 | 外链打开与隐私红线逐项确认均需显式弹窗；插件页数据来自 `gate_snapshot`，无本地镜像；预览态明确标注未连接 |
+| 🧪 示例插件替换 / 卸载恢复 | ✅ 端到端测试 | `packages/core/test/newtab-replace.test.ts`：覆盖 → 自动恢复 → 再启用不重启 |
+| 🧩 MV3 清单归一（Stage 2 清单层） | ✅ 固定映射已落地 | `crates/gate/src/mv3.rs` 8 测试；三家运行时 API 代理仍**未做** |
+| 🦀 Servo 体积 / 兼容缺口 | ⬜ 未核验 | 本环境无 Servo；`scripts/measure-servo.mjs` 输出全部「未核验」，不填数字 |
 
 > **下载说明**：Release 资产单向镜像到 [Gitee](https://gitee.com/codecloud-dev/Fenestra/releases)；Gitee 单附件上限 100MB，超过该大小的文件（APK / AppImage）以 16MB 分片提供（`文件名.part00`、`part01`…），并附 `文件名.sha256` 与 `文件名.merge.sh`：把分片与这两个文件放同一目录，执行 `sh 文件名.merge.sh` 即还原并校验。也可从 [GitHub Release](https://github.com/codecloud-dev/Fenestra/releases) 下载整包。
 
-**一句话**：安全闸门、插件生命周期、前端壳这三块「本体」已真跑通并有测试；把它们串成一个能打开真实网页、能弹授权框的完整浏览器，还没做完。
+**一句话**：安全闸门、插件生命周期、前端壳三块本体已真跑通；四层已串成能打开真实网页、能弹授权框、权限来自真闸门的最小闭环。剩余主要是加速插件真实连接、Servo 实测与 Stage 2 三家运行时 API 代理。
 
 ---
 
@@ -82,7 +85,8 @@ Fenestra/
 │   └── src/lib.rs          # 默认拒绝 / 最小权限交集 / Untrusted<T> / 可逆登记
 ├── packages/core/          # Cordis 4 + TS 插件运行时：load/enable/disable/unload
 │   ├── src/index.ts        # PluginRuntime + FenestraApi（可逆登记）
-│   └── test/runtime.test.ts# 11 个有断言的用例
+│   ├── test/runtime.test.ts   # 12 个有断言的用例
+│   └── test/newtab-replace.test.ts # 替换 / 卸载恢复 / 闸门桥 3 用例
 ├── packages/ui/            # Svelte 5 + Vite 8：地址栏/前进后退刷新/新标签页/插件管理页
 ├── packages/plugins/       # 默认新标签页 / 示例替换 / DNS 缓存+悬停预连接
 │   ├── newtab/
@@ -129,15 +133,15 @@ CI 的 `license-guard` job 用 [scripts/check-licenses.sh](./scripts/check-licen
 
 ## ✅ MVP 六件事：做了什么 / 怎么验收
 
-> 原样照搬定稿 §6 的六件事，不加第七件。「当前状态」列如实标注完成度，未打通的端到端链路明确写「未做」。
+> 原样照搬定稿 §6 的六件事，不加第七件。「当前状态」列如实标注完成度；剩余未做项见状态表与 ROADMAP。
 
 | # | 事 | 做了什么 | 怎么验收（真实可跑的命令） | 当前状态 |
 | --- | --- | --- | --- | --- |
 | 1 | 窗口 + 地址栏 + 输入 URL 打开网页 + 前进 / 后退 / 刷新 | [packages/ui](./packages/ui/) 实现地址栏、前进 / 后退 / 刷新、新标签页的真实状态机；http(s) 在窗口内由 `<webview>`/`<iframe>` 加载；[apps/shell/src-tauri](./apps/shell/src-tauri/) 提供窗口与可替换渲染引擎接口 | `pnpm --filter @fenestra/ui build`（通过）；`node scripts/browser_smoke.mjs`（8 项真机断言通过） | **已打通窗口内加载**：输入网址即加载页面；渲染引擎替换仍是 Stage 1 扩展点 |
-| 2 | 最小 Cordis 插件系统：加载 / 启用 / 禁用 / 卸载，卸载逆序回滚无残留；现装现跑不重启 | [packages/core](./packages/core/) 的 `PluginRuntime` + Cordis 4 可逆 effect | `pnpm --filter @fenestra/core test` → **11 用例**（逆序回滚 LIFO、热装不重启、无残留、多插件隔离等） | ✅ **核心已实现并有测试** |
-| 3 | 最小安全闸门：核心能力统一权限检查，未声明直接拒绝，敏感操作弹清晰授权框 | [crates/gate](./crates/gate/) 实现默认拒绝、最小权限交集、`Untrusted<T>` 出站重校验、可逆登记 | `cargo test -p fenestra-gate` → **18 用例**；`cargo clippy -D warnings` | **部分**：闸门本体已实现并有测试；授权弹窗与 TS↔Rust 对接未做 |
-| 4 | 官方默认新标签页插件 + 示例插件替换它、卸载自动恢复 | `newtab` 与 `example-replace` 插件源码（同名 `ui/newtab` 服务覆盖，靠 Cordis 可逆登记恢复默认） | `pnpm run plugins:typecheck`（通过） | **部分**：插件源码已有；「替换 / 卸载恢复」端到端演示未写成测试 |
-| 5 | 极简插件管理页：插件列表、一键启停、查看 / 撤销每个插件权限 | [packages/ui](./packages/ui/) 插件页：列表、启停、权限查看 / 撤销 | `pnpm --filter @fenestra/ui build`（通过） | **部分**：交互已跑通；权限数据当前为本地镜像，未接真闸门 |
+| 2 | 最小 Cordis 插件系统：加载 / 启用 / 禁用 / 卸载，卸载逆序回滚无残留；现装现跑不重启 | [packages/core](./packages/core/) 的 `PluginRuntime` + Cordis 4 可逆 effect | `pnpm --filter @fenestra/core test` → **15 用例**（逆序回滚 LIFO、热装不重启、无残留、多插件隔离、同名覆盖恢复等） | ✅ **核心已实现并有测试** |
+| 3 | 最小安全闸门：核心能力统一权限检查，未声明直接拒绝，敏感操作弹清晰授权框 | [crates/gate](./crates/gate/) 默认拒绝 / 最小权限交集 / 出站重校验 / 可逆登记；Tauri IPC 与 UI 授权弹窗 | `cargo test --all-features` → **38 用例**；`pnpm test` → 26/26 | ✅ **已打通**：闸门本体、逐项确认弹窗、TS↔Rust 对接均有测试 |
+| 4 | 官方默认新标签页插件 + 示例插件替换它、卸载自动恢复 | `newtab` / `example-replace` 源码；运行时同名服务可逆覆盖（修复了 Cordis 禁止跨 fiber 同名 `provide` 的真实断点） | `pnpm --filter @fenestra/core test` → 覆盖 / 恢复 / 再启用 3 用例 | ✅ **端到端测试已落地** |
+| 5 | 极简插件管理页：插件列表、一键启停、查看 / 撤销每个插件权限 | [packages/ui](./packages/ui/) 插件页数据来自 `gate_snapshot`；撤销 / 授权走 `gate_deny` / `gate_confirm` | `pnpm --filter @fenestra/ui test` → 11/11；`pnpm build` | ✅ **权限数据已接真闸门**，无本地镜像 |
 | 6 | 第一个加速插件：基础 DNS 缓存 + 鼠标悬停预连接 | `accelerate` 插件：DNS 缓存服务 + 悬停预连接意图登记，作用域内可逆、卸载清空无残留 | `pnpm run plugins:typecheck`（通过） | **部分**：插件源码已有；未发起真实连接，**不写任何性能数字** |
 
 **你补的那条**：所有插件现安装、现跑、现用，完全不需要重启 —— 归入第 2 件验收：`install()` 在同一个 Cordis `Context` 上挂新 Fiber，`disable()` 只 dispose 该 Fiber，进程不重启；对应测试「热装立即生效」「disable→enable 仍在同一 Context」。
@@ -148,7 +152,7 @@ CI 的 `license-guard` job 用 [scripts/check-licenses.sh](./scripts/check-licen
 
 ## 🔐 安全模型 / Security invariants
 
-内核唯一钉死的不变量，在 [crates/gate](./crates/gate/) 以纯 Rust、零依赖实现，并有 18 个测试：
+内核唯一钉死的不变量，在 [crates/gate](./crates/gate/) 以纯 Rust、零依赖实现，并有 38 个测试：
 
 - **默认拒绝**：`check()` 对未声明 / 不在策略上限 / 未逐项确认的能力一律 `Deny`。
 - **最小权限交集**：有效能力 = 声明集 ∩ 策略上限 ∩ 用户确认集（`effective()`），不放宽。
@@ -156,7 +160,7 @@ CI 的 `license-guard` job 用 [scripts/check-licenses.sh](./scripts/check-licen
 - **BlastDoor 式 `Untrusted<T>` 出站重校验**：隔离单元产出被包成 `Untrusted<T>`，**不暴露任何读取内部值的途径**，离开边界前必须 `revalidate()` 通过才得到 `Trusted<T>`；校验失败则值随对象一同丢弃。
 - **可逆登记**：`RevertibleRegistry` / `Gate::revoke()` 按登记逆序回滚，卸载插件后声明、确认、服务全部清空，无残留。
 
-TS 侧的「可逆」由 Cordis 4 `ctx.effect / provide / on` 保证：插件登记的一切挂在自己的 Fiber 上，dispose 时逆序回滚（[packages/core](./packages/core/) 11 个测试）。两层「可逆」语义对齐，但**端到端 IPC 对接尚未打通**，见状态表。
+TS 侧的「可逆」由 Cordis 4 `ctx.effect / provide / on` 保证：插件登记的一切挂在自己的 Fiber 上，dispose 时逆序回滚；同名服务覆盖由运行时的可逆覆盖层处理（[packages/core](./packages/core/) 15 个测试）。两层「可逆」语义已通过 `GateBridge` 与 Tauri IPC 对接，插件管理页只读闸门快照。
 
 威胁模型、上报方式与隐私承诺见 [SECURITY.md](./SECURITY.md)。
 
@@ -180,19 +184,21 @@ TS 侧的「可逆」由 Cordis 4 `ctx.effect / provide / on` 保证：插件登
 
 ```bash
 # Rust 闸门（纯标准库，零系统依赖）
-cargo test -p fenestra-gate                              # 18 passed / 0 failed
+cargo fmt --check                                       # exit 0
+cargo test --all-features                               # 38 passed / 0 failed
 cargo clippy -p fenestra-gate --all-targets -- -D warnings  # 通过
 
 # 前端 workspace
 pnpm install --frozen-lockfile
-pnpm --filter @fenestra/core typecheck                  # exit 0
-pnpm --filter @fenestra/core test                       # 11 passed / 0 failed
-pnpm run plugins:typecheck                             # 3/3 Done
-pnpm --filter @fenestra/ui build                        # vite 8.3.8, 110 modules, exit 0
+pnpm typecheck                                         # exit 0（core / ui / 3 插件）
+pnpm test                                              # core 15/15 + ui 11/11
+pnpm build                                             # vite 8.3.8, 117 modules, exit 0
+node scripts/browser_smoke.mjs                         # 8/8 真机断言
 
-# 守门
+# 守门与测量
 bash scripts/check-licenses.sh                          # 通过
 python3 scripts/check-docs.py                           # 通过
+node scripts/measure-servo.mjs                          # 无 Servo 时输出「未核验」
 ```
 
 Tauri 外壳需要 `libwebkit2gtk-4.1-dev` 等系统库，本沙箱缺，**本地未编译**；CI 的 `shell` job 会先 `apt-get install` 再 `cargo build --manifest-path apps/shell/src-tauri/Cargo.toml` 真编译：
@@ -208,8 +214,8 @@ CI 六 job（[.github/workflows/ci.yml](./.github/workflows/ci.yml)）：`gate` 
 
 ## 🧭 路线 / Roadmap
 
-- **Stage 1（当前）**：脚手架 + 六件事逐件验收；Servo 作为第一个可替换引擎插件，先在 Linux X11 跑通受控页面，量出真实二进制体积与兼容缺口，再据实决定要不要上桌面默认。
-- **Stage 2（硬验收项）**：Chrome MV3 / Edge MV3 / Firefox MV3 全部兼容；自有 API 插件在能力与性能上最优；兼容层允许性能差异，但功能覆盖逐条列进文档。MVP 阶段不做兼容层，但插件内核 API 从第一天按「自有扩展一等公民 + 三家可映射」设计。
+- **Stage 1（当前）**：四层闭环与六件事主体已验收并清账；Servo 作为第一个可替换引擎插件，体积 / 兼容缺口**尚未实测**（本环境无 Servo，`scripts/measure-servo.mjs` 输出「未核验」），不把未测数据写成结论。
+- **Stage 2（硬验收项）**：Chrome MV3 / Edge MV3 / Firefox MV3 运行时 API 全部兼容；自有 API 插件在能力与性能上最优；兼容层允许性能差异，但功能覆盖逐条列进文档。清单解析 / 固定映射归一已在 `crates/gate/src/mv3.rs` 先行落地，**不宣称 Stage 2 完成**。
 
 完整路线见 [ROADMAP.md](./ROADMAP.md)，设计原则见 [PRINCIPLES.md](./PRINCIPLES.md)，FEP 规范见 [EXTENSIONS.md](./EXTENSIONS.md)。
 

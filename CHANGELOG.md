@@ -2,6 +2,26 @@
 
 > 格式：按版本倒序。所有「通过」均来自真实执行，不写未验证的性能数字、不承诺工期。
 
+## 0.3.0 · 四层闭环 + 真闸门权限数据 + 授权弹窗（2026-12-06）
+
+版本：根 `package.json` 0.2.2 → 0.3.0；根 `Cargo.toml` 0.2.1 → 0.3.0；同步 Tauri 外壳 `Cargo.toml` 与 `tauri.conf.json`。
+
+### 新增 / 打通
+
+- **端到端四层闭环**：TS 运行时通过可注入 `GateBridge` 在安装 / 卸载时向闸门声明 / 撤销插件能力；Tauri 新增 `gate_declare` / `gate_unload` / `gate_snapshot` / `gate_confirm` / `gate_unconfirm` / `gate_deny` 命令；Svelte UI 从 `gate_snapshot` 读取权限，不再本地镜像；`gate_audit` 提供拒绝原因。未接 Tauri 的浏览器预览态明确标注「未连接闸门」，不构造假数据。
+- **敏感操作授权弹窗**：用系统浏览器打开外链、隐私红线能力逐项确认都改为显式弹窗；拒绝则不执行、不确认。闸门新增 `confirm_permission` / `unconfirm` / `revoke_capability` 与只读 `PermissionView`，确认状态按能力逐项生效。
+- **示例插件端到端测试真落地**：发现并修复真实断点 —— Cordis 禁止跨 fiber 同名 `provide`，原「替换默认新标签页」从未生效；运行时现提供可逆同名覆盖，卸载覆盖者后默认服务自动恢复。测试覆盖覆盖 / 恢复 / 再启用不重启。
+- **MV3 兼容层 Stage 2 清单层落地**：按 MV2→V3 固定映射归一与校验（版本 3、service_worker、action、host_permissions、declarativeNetRequest、禁远程代码），无法自动迁移的约束列入 `issues`；不宣称完整三家兼容已完成。
+- **Servo 测量方法**：`scripts/measure-servo.mjs` 可实测二进制体积与七项特性兼容缺口；本环境无 Servo，输出全部标「未核验」，不编造数字。
+- ICO 实测为 6 尺寸（16/32/48/64/128/256）；`desktop.yml` 的 Windows `msi,nsis` 与 `android.yml` 的递归 APK 收集步骤静态核验通过。
+
+### 验证（真实执行，退出码单独取）
+
+- `cargo fmt --check` EXIT=0；`cargo test --all-features` EXIT=0（**38 单元 + 0 doc**）；`cargo clippy -p fenestra-gate --all-targets -- -D warnings` EXIT=0。
+- `pnpm test` EXIT=0（core **15/15** + UI **11/11**）；`pnpm typecheck` EXIT=0；`pnpm build` EXIT=0（117 modules）。
+- `node scripts/browser_smoke.mjs` EXIT=0（**8/8**，Chromium 真机）；`bash scripts/check-licenses.sh` EXIT=0；`python3 scripts/check-docs.py` EXIT=0。
+- `rustfmt --check apps/shell/src-tauri/src/lib.rs` EXIT=0；Tauri 外壳本地仍缺 `libwebkit2gtk-4.1-dev`，由 CI `shell` job 真编译；Android 本地缺 SDK / NDK / `sdkmanager`，未真编 APK。
+
 ## 0.2.2 · 窗口内真实加载网页（2026-12-05）
 ### 新增
 - 地址栏输入 http(s) 现在在窗口内真实加载页面：Tauri 外壳用原生 `<webview>`（不受目标站 X-Frame-Options 限制），普通浏览器 / 单测用 `<iframe>` 降级，二者共用同一个 `src` 契约；非 http(s) 仍走说明页并保留「用系统浏览器打开」。
@@ -40,7 +60,7 @@
 - 禁用态控件补了明确的视觉样式，避免灰色按钮看起来像可点。
 ## 0.1.1 · 闸门真接入 + 可审计 + 并发幂等（2026-11-19）
 
-本轮公开仓库深度升级：不靠 issue 清单，真读代码发现「Rust 闸门与 Tauri 外壳之间仍是硬编码允许列表占位」「插件 enable 并发可重复挂载」「没有可观测的拒绝原因」，逐项修掉并补回归。工作区版本统一升到 `0.1.1`（根 / gate / core / ui / 三个插件 / Tauri 外壳 / tauri.conf）。
+真读代码发现 Rust 闸门与 Tauri 外壳之间仍是硬编码允许列表占位、插件 enable 并发可重复挂载、没有可观测的拒绝原因，逐项修掉并补回归。工作区版本统一升到 `0.1.1`（根 / gate / core / ui / 三个插件 / Tauri 外壳 / tauri.conf）。
 
 ### 新增 / 修复
 

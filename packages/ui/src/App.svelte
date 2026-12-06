@@ -1,6 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { rubberBand } from './gesture.js'
+  import { PluginRuntime, definePlugin, type PluginDefinition } from '@fenestra/core'
+  import { newtabPlugin } from '@fenestra/plugin-newtab'
+  import { acceleratePlugin } from '@fenestra/plugin-accelerate'
+  import {
+    tauriInvoke,
+    tauriGateBridge,
+    gateSnapshot,
+    gateConfirm,
+    gateDeny,
+    gateAudit,
+    type PermView,
+    type TauriInvoke,
+  } from './gate.js'
 
   // 内容区真正加载网页：Tauri 原生 <webview> 不受目标站 X-Frame-Options 限制，
   // 普通浏览器（预览 / 单测）降级 <iframe>，两种环境都能演示与验证加载。
@@ -18,8 +31,7 @@
 
   // ==========================================================================
   // 状态：一个极简浏览器壳的数据模型。
-  // 权限数据来自 Rust 闸门（默认拒绝 + 最小权限交集），此处是前端壳的本地镜像，
-  // 只负责呈现与「撤销」交互，不放宽任何裁决。
+  // 权限数据只来自 Rust 闸门的 gate_snapshot，本地不保留任何权限镜像。
   // ==========================================================================
   interface Tab {
     id: number
@@ -31,6 +43,9 @@
   interface Perm {
     name: string
     granted: boolean
+    sensitive: boolean
+    policyAllowed: boolean
+    confirmed: boolean
   }
   interface Plug {
     id: string
@@ -38,6 +53,25 @@
     enabled: boolean
     permissions: Perm[]
   }
+
+  type PendingConsent =
+    | { kind: 'capability'; plugin: string; permission: string; reason: string }
+    | { kind: 'external'; url: string }
+
+  const consentDemo: PluginDefinition = definePlugin({
+    meta: {
+      name: '敏感能力授权演示',
+      description: '演示隐私红线能力：未逐项确认前始终默认拒绝',
+      permissions: ['clipboard.read'],
+    },
+    apply: () => {},
+  })
+
+  let runtime: PluginRuntime
+  let invoke: TauriInvoke | null = null
+  let gateAvailable = $state(false)
+  let gateNote = $state('')
+  let pending = $state<PendingConsent | null>(null)
 
   const HOME = 'fenestra://newtab'
 
@@ -49,23 +83,8 @@
   let address = $state('')
   let view = $state<'browser' | 'plugins'>('browser')
 
-  let plugins = $state<Plug[]>([
-    {
-      id: 'newtab',
-      name: '官方默认新标签页',
-      enabled: true,
-      permissions: [{ name: 'ui.newtab', granted: true }],
-    },
-    {
-      id: 'accelerate',
-      name: 'DNS 缓存 / 悬停预连接',
-      enabled: true,
-      permissions: [
-        { name: 'net.dns', granted: true },
-        { name: 'net.preconnect', granted: true },
-      ],
-    },
-  ])
+  // 初始为空：Tauri 下由闸门快照填充；浏览器预览态明确标注未连接，不填假数据。
+  let plugins = $state<Plug[]>([])
 
   // 已授权能力数（用于顶部「默认拒绝」旁的计数；默认拒绝是仲裁策略，不是零授权）。
   const grantedCount = $derived(
@@ -108,29 +127,77 @@
     if (!looksLikeHost) return SEARCH_PREFIX + encodeURIComponent(v)
     return 'https://' + v
   }
-  type TauriInvoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
+  /** 从闸门快照重建插件页数据；没有任何本地权限镜像。 */
+  async function refreshGate(): Promise<void> {
+    if (!invoke) {
+      gateAvailable = false
+      gateNote = '浏览器预览态未连接 Rust 闸门，权限数据不可用。'
+      syncPluginStates()
+      return
+    }
+    try {
+      const views: PermView[] = await gateSnapshot(invoke)
+      const byPlugin = new Map<string, Perm[]>()
+      for (const v of views) {
+        const list = byPlugin.get(v.plugin) ?? []
+        list.push({
+          name: v.permission,
+          granted: v.granted,
+          sensitive: v.sensitive,
+          policyAllowed: v.policy_allowed,
+          confirmed: v.confirmed,
+        })
+        byPlugin.set(v.plugin, list)
+      }
+      plugins = runtime.list().map((p) => ({
+        id: p.id,
+        name: p.meta.name ?? p.id,
+        enabled: p.state === 'enabled',
+        permissions: byPlugin.get(p.id) ?? [],
+      }))
+      gateAvailable = true
+      gateNote = ''
+    } catch (e) {
+      gateAvailable = false
+      gateNote = `闸门连接失败：${e instanceof Error ? e.message : String(e)}`
+      syncPluginStates()
+    }
+  }
+
+  /** 预览态只同步插件生命周期状态，权限栏留空并明示未连接。 */
+  function syncPluginStates(): void {
+    plugins = runtime
+      ? runtime.list().map((p) => ({
+          id: p.id,
+          name: p.meta.name ?? p.id,
+          enabled: p.state === 'enabled',
+          permissions: [],
+        }))
+      : []
+  }
 
   /**
-   * 浏览器预览态用新标签打开；Tauri 外壳里走 Rust `open_external`，
-   * 由闸门同一套 URL 校验拦住 file:// / javascript: / 本机内网地址。
+   * 外链是敏感操作：Tauri 下必须先经用户确认弹窗，再由 Rust 出站校验后打开；
+   * 浏览器预览态直接走新标签，不经过任何闸门。
    */
-  async function openExternal(raw: string): Promise<void> {
+  function openExternal(raw: string): void {
     const url = raw.trim()
     if (!url) return
-    const invoke = (window as Window & {
-      __TAURI_INTERNALS__?: { invoke?: TauriInvoke }
-    }).__TAURI_INTERNALS__?.invoke
     if (invoke) {
-      try {
-        await invoke('open_external', { url })
-        return
-      } catch (e) {
-        window.alert(`无法打开外链：${e instanceof Error ? e.message : String(e)}`)
-        return
-      }
+      pending = { kind: 'external', url }
+      return
     }
     const opened = window.open(url, '_blank', 'noopener,noreferrer')
     if (!opened) window.alert('浏览器拦截了新窗口，请手动复制地址栏链接打开')
+  }
+
+  async function confirmExternal(url: string): Promise<void> {
+    if (!invoke) return
+    try {
+      await invoke('open_external', { url })
+    } catch (e) {
+      window.alert(`无法打开外链：${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   function sync(t: Tab): void {
@@ -180,14 +247,58 @@
     tabs = tabs.filter((t) => t.id !== id)
     if (activeId === id) activeId = tabs[tabs.length - 1]!.id
   }
-  function togglePlugin(id: string): void {
+  async function togglePlugin(id: string): Promise<void> {
+    if (!runtime) return
     const p = plugins.find((x) => x.id === id)
-    if (p) p.enabled = !p.enabled
+    if (!p) return
+    if (p.enabled) {
+      await runtime.disable(id)
+    } else {
+      await runtime.enable(id)
+      // 启用后若仍有未确认的隐私红线能力，弹窗请求逐项确认；在此之前闸门默认拒绝。
+      const unconfirmed = p.permissions.find(
+        (q) => q.sensitive && q.policyAllowed && !q.granted,
+      )
+      if (unconfirmed && invoke) {
+        pending = {
+          kind: 'capability',
+          plugin: id,
+          permission: unconfirmed.name,
+          reason: '该能力属于隐私红线，需逐项确认后才放行；不确认则始终默认拒绝。',
+        }
+      }
+    }
+    await refreshGate()
   }
-  function revoke(pluginId: string, name: string): void {
-    const p = plugins.find((x) => x.id === pluginId)
-    const perm = p?.permissions.find((x) => x.name === name)
-    if (perm) perm.granted = false
+
+  async function revoke(pluginId: string, name: string): Promise<void> {
+    if (!invoke) return
+    await gateDeny(invoke, pluginId, name)
+    await refreshGate()
+  }
+
+  async function requestGrant(pluginId: string, name: string): Promise<void> {
+    if (!invoke) return
+    let reason = '该能力属于隐私红线，需逐项确认后才放行。'
+    try {
+      const audit = await gateAudit(invoke)
+      if (audit.length) reason += ` 最近拒绝：${audit[audit.length - 1]}`
+    } catch {
+      // 审计读取失败不影响授权流程本身。
+    }
+    pending = { kind: 'capability', plugin: pluginId, permission: name, reason }
+  }
+
+  async function decideConsent(allow: boolean): Promise<void> {
+    const request = pending
+    pending = null
+    if (!request || !invoke) return
+    if (request.kind === 'capability') {
+      if (allow) await gateConfirm(invoke, request.plugin, request.permission)
+      await refreshGate()
+    } else if (allow) {
+      await confirmExternal(request.url)
+    }
   }
   function openPlugins(): void {
     view = 'plugins'
@@ -522,6 +633,17 @@
     resizeObserver = new ResizeObserver(() => setupAllGlass())
     if (windowEl) resizeObserver.observe(windowEl)
 
+    // 四层闭环的起点：插件运行时通过桥把声明交给 Rust 闸门，
+    // 插件管理页再从闸门快照读回真实权限状态。
+    invoke = tauriInvoke()
+    runtime = new PluginRuntime(undefined, invoke ? tauriGateBridge(invoke) : undefined)
+    void (async () => {
+      await runtime.install('newtab', newtabPlugin)
+      await runtime.install('accelerate', acceleratePlugin)
+      await runtime.install('consent.demo', consentDemo)
+      await refreshGate()
+    })()
+
     return () => {
       resizeObserver?.disconnect()
       cancelFling()
@@ -756,6 +878,11 @@
         <div>
           <h2 class="sheet__title">插件与权限</h2>
           <p class="sheet__sub">默认拒绝 · 撤销即时生效 · 装 / 卸无需重启</p>
+          {#if gateNote}
+            <p class="sheet__note">{gateNote}</p>
+          {:else if gateAvailable}
+            <p class="sheet__note">权限数据来自 Rust 闸门快照，逐项按「声明 ∩ 策略 ∩ 确认」裁决。</p>
+          {/if}
         </div>
         <button class="sheet__close" onclick={closePlugins} aria-label="关闭">
           {@render ico('close')}
@@ -763,6 +890,9 @@
       </div>
 
       <ul class="plugin-list">
+        {#if plugins.length === 0}
+          <li class="plugin plugin--empty">插件尚未装入，或预览态未连接运行时。</li>
+        {/if}
         {#each plugins as p (p.id)}
           <li class="plugin">
             <div class="plugin__head">
@@ -781,11 +911,16 @@
               {#each p.permissions as perm (perm.name)}
                 <li>
                   <code>{perm.name}</code>
+                  {#if perm.sensitive}<span class="perm-sensitive">隐私红线</span>{/if}
                   <span class="perm-state" class:granted={perm.granted}>
-                    {perm.granted ? '已授权' : '已撤销'}
+                    {perm.granted ? '已授权' : '已拒绝'}
                   </span>
                   {#if perm.granted}
-                    <button class="revoke" onclick={() => revoke(p.id, perm.name)}>撤销</button>
+                    <button class="revoke" onclick={() => void revoke(p.id, perm.name)}>撤销</button>
+                  {:else if perm.sensitive && perm.policyAllowed}
+                    <button class="grant" onclick={() => void requestGrant(p.id, perm.name)}>
+                      申请授权
+                    </button>
                   {/if}
                 </li>
               {/each}
@@ -799,6 +934,32 @@
         默认拒绝、沙箱隔离、出站重校验不可关闭。
       </p>
     </section>
+  {/if}
+
+  <!-- 敏感操作授权：未确认前不执行任何动作；拒绝即保持默认拒绝。 -->
+  {#if pending}
+    <button
+      class="scrim"
+      onclick={() => (pending = null)}
+      aria-label="取消授权确认"
+    ></button>
+    <div class="consent" role="alertdialog" aria-label="操作授权确认">
+      <h2 class="consent__title">
+        {pending.kind === 'external' ? '确认用系统浏览器打开' : '确认敏感能力授权'}
+      </h2>
+      <p class="consent__target">
+        {pending.kind === 'external' ? pending.url : `${pending.plugin} · ${pending.permission}`}
+      </p>
+      <p class="consent__reason">
+        {pending.kind === 'external'
+          ? '该地址将交给本机默认浏览器处理；只会发送 http(s) 公网链接，内网与本地地址会被拒绝。'
+          : pending.reason}
+      </p>
+      <div class="consent__actions">
+        <button class="consent__deny" onclick={() => void decideConsent(false)}>拒绝</button>
+        <button class="consent__allow" onclick={() => void decideConsent(true)}>允许</button>
+      </div>
+    </div>
   {/if}
 
   <!-- SVG 滤镜定义：每块玻璃一个滤镜，feImage 的位移图由上面的 SDF 生成器注入。

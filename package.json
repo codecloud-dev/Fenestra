@@ -1,6 +1,6 @@
 {
   "name": "fenestra",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "description": "Fenestra — only a shell, everything else is a plugin",
   "license": "SEE LICENSE IN LICENSE",
@@ -16,8 +16,8 @@
     "tauri": "tauri",
     "ui:build": "pnpm --filter @fenestra/ui build",
     "build": "pnpm --filter @fenestra/ui build",
-    "test": "pnpm --filter @fenestra/core test",
-    "typecheck": "pnpm --filter @fenestra/core typecheck && pnpm --filter @fenestra/plugin-* typecheck"
+    "test": "pnpm --filter @fenestra/core test && pnpm --filter @fenestra/ui test",
+    "typecheck": "pnpm --filter @fenestra/core typecheck && pnpm --filter @fenestra/ui typecheck && pnpm --filter @fenestra/plugin-* typecheck"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",

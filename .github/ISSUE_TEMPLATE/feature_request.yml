@@ -1,0 +1,61 @@
+name: "💡 功能建议"
+description: "提议新能力、新插件种类或兼容层改进"
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        别写"加个 XX 功能"，写清楚用户遇到的具体场景。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题
+      description: 目前什么场景下不方便？
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 建议做法
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: layer
+    attributes:
+      label: 属于哪一层
+      options:
+        - label: 内核三件事之一（清单 / 能力仲裁 / 可逆登记）
+          required: false
+        - label: 插件层的 trait 或接口
+          required: false
+        - label: 三家扩展兼容层
+          required: false
+        - label: 文档 / 示例 / CI
+          required: false
+        - label: 其他
+          required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        内核红线：`[dependencies]` 必须保持为空；任何"用户能感知的浏览器功能"都应该是插件。见 CONTRIBUTING.md。
+
+  - type: textarea
+    id: principles
+    attributes:
+      label: 对五不丢的影响
+      description: 自由性 / 隐私性 / 快捷性 / 快速性 / 流畅度，逐条写"无影响"或具体影响。见 PRINCIPLES.md。
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: 你愿意提交 PR 吗
+      options:
+        - label: 愿意，我可以先开草稿 PR 讨论实现
+          required: false

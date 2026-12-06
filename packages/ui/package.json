@@ -9,9 +9,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsx --test src/gesture.test.ts"
+    "test": "tsx --test src/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@fenestra/core": "workspace:*",
+    "@fenestra/plugin-newtab": "workspace:*",
+    "@fenestra/plugin-accelerate": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "svelte": "5.57.3",
     "vite": "8.3.8",

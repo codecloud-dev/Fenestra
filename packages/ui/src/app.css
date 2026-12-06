@@ -1034,3 +1034,95 @@ button {
     display: none;
   }
 }
+
+/* 闸门快照状态提示与敏感能力标记 */
+.sheet__note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.plugin--empty {
+  padding: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.perm-sensitive {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--warn);
+}
+
+.grant {
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.grant:hover {
+  border-color: var(--accent);
+}
+
+/* 敏感操作授权弹窗：必须显式点「允许」才执行，拒绝即保持默认拒绝。 */
+.consent {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  width: min(88%, 340px);
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(18, 22, 28, 0.96);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.consent__title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.consent__target {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: #c8d3e0;
+  overflow-wrap: anywhere;
+}
+
+.consent__reason {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.consent__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.consent__deny,
+.consent__allow {
+  border-radius: 9px;
+  padding: 7px 16px;
+  font-size: 13px;
+}
+
+.consent__deny {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: var(--muted);
+}
+
+.consent__allow {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #0c1016;
+}

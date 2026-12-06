@@ -42,7 +42,10 @@ fn main() {
     let mut allowed = 0usize;
     let t0 = Instant::now();
     for _ in 0..iters {
-        if gate.check("accelerate", Capability::DnsResolve).is_allowed() {
+        if gate
+            .check("accelerate", Capability::DnsResolve)
+            .is_allowed()
+        {
             allowed += 1;
         }
     }
@@ -52,10 +55,7 @@ fn main() {
     let mut strings_allowed = 0usize;
     let t1 = Instant::now();
     for _ in 0..iters {
-        if gate
-            .check_permission("accelerate", "net.dns")
-            .is_allowed()
-        {
+        if gate.check_permission("accelerate", "net.dns").is_allowed() {
             strings_allowed += 1;
         }
     }

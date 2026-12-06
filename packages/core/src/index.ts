@@ -41,6 +41,15 @@ export interface PluginDefinition {
   apply: (ctx: Context, api: FenestraApi) => void
 }
 
+/**
+ * 运行时 → Rust 闸门的可注入桥。运行时只负责如实上报「声明 / 撤销」，
+ * 是否放行完全由闸门裁决；未提供桥时插件生命周期仍可独立运行（如纯浏览器预览）。
+ */
+export interface GateBridge {
+  declare(plugin: string, permissions: string[]): void | Promise<void>
+  revoke(plugin: string): void | Promise<void>
+}
+
 /** 定义一个插件（仅做类型收拢，无运行时魔法）。 */
 export function definePlugin(def: PluginDefinition): PluginDefinition {
   return def
@@ -70,7 +79,7 @@ export class PluginRuntime {
   /** 正在启用中的插件 → 其 enable Promise，用于并发 enable 去重。 */
   private readonly enabling = new Map<string, Promise<PluginRecord>>()
 
-  constructor(ctx: Context = new Context()) {
+  constructor(ctx: Context = new Context(), private readonly gate?: GateBridge) {
     this.ctx = ctx
   }
 
@@ -123,6 +132,11 @@ export class PluginRuntime {
     const fiber: Fiber = this.ctx.use(component)
     await fiber
     this.fibers.set(id, fiber)
+    // 先把声明交给闸门（默认拒绝不会因此放行），再标记插件已启用。
+    if (this.gate) {
+      await this.gate.declare(id, def.meta.permissions ?? [])
+      this.auditLog.push(`gate-declare:${id}`)
+    }
     const record = this.records.get(id)!
     record.state = 'enabled'
     this.auditLog.push(`enable:${id}`)
@@ -143,6 +157,10 @@ export class PluginRuntime {
     }
     await fiber.dispose()
     this.fibers.delete(id)
+    if (this.gate) {
+      await this.gate.revoke(id)
+      this.auditLog.push(`gate-revoke:${id}`)
+    }
     const record = this.records.get(id)
     if (record) {
       record.state = 'disabled'
@@ -171,6 +189,16 @@ export class PluginRuntime {
     return [...(this.defs.get(id)?.meta.permissions ?? [])]
   }
 
+  /** 被另一个插件覆盖的服务名 → 覆盖者与值。覆盖随覆盖者卸载自动撤销。 */
+  private readonly overrides = new Map<string, { plugin: string; value: unknown }>()
+
+  /** 解析服务的有效值：替换插件的覆盖优先于默认提供。 */
+  resolve<T>(name: string): T | undefined {
+    const override = this.overrides.get(name)
+    if (override) return override.value as T
+    return this.ctx.get(name) as T | undefined
+  }
+
   private createApi(ctx: Context, id: string, meta: PluginMeta): FenestraApi {
     const on = ctx.on.bind(ctx) as unknown as (
       name: string,
@@ -178,9 +206,28 @@ export class PluginRuntime {
     ) => void
     return {
       provide: <T>(name: string, value: T): void => {
+        const current = this.overrides.get(name)
+        if (current?.plugin === id) {
+          this.overrides.set(name, { plugin: id, value })
+          return
+        }
+        if (this.ctx.get(name) !== undefined) {
+          // Cordis 禁止跨 fiber 同名 provide：登记为可逆覆盖，覆盖者卸载即恢复。
+          this.overrides.set(name, { plugin: id, value })
+          ctx.effect(
+            () => () => {
+              if (this.overrides.get(name)?.plugin === id) {
+                this.overrides.delete(name)
+              }
+              this.auditLog.push(`unoverride:${id}:${name}`)
+            },
+            `${id}:override:${name}`,
+          )
+          return
+        }
         ctx.provide(name, value)
       },
-      get: <T>(name: string): T | undefined => ctx.get(name) as T | undefined,
+      get: <T>(name: string): T | undefined => this.resolve<T>(name),
       effect: (label, setup, cleanup): void => {
         ctx.effect(
           () => {

@@ -1,0 +1,84 @@
+name: "🐛 问题报告"
+description: "报告内核行为、清单解析、能力仲裁或归一器的错误"
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。安全漏洞请**不要**在这里贴细节或 PoC，改走 [SECURITY.md](../../blob/HEAD/SECURITY.md) 的私密渠道。
+
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 现象
+      description: 一句话说清哪里不对
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现
+      description: 贴出完整命令与完整输出；能附最小清单 / manifest 片段最好
+      placeholder: |
+        cargo test --all-targets
+        cargo run -- verify <你的清单.fep>
+        # 或
+        cargo run -- compat <你的 manifest.json>
+    validations:
+      required: true
+
+  - type: input
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: input
+    id: actual
+    attributes:
+      label: 实际行为
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统
+      placeholder: 例如 Ubuntu 24.04 / Windows 11 / Android 15
+    validations:
+      required: true
+
+  - type: input
+    id: rustc
+    attributes:
+      label: rustc --version
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Fenestra 版本 / commit
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: security
+    attributes:
+      label: 是否涉及安全边界
+      options:
+        - label: 是 —— 请停手，改走 SECURITY.md 的私密渠道，不要在这里贴细节
+          required: false
+        - label: 否
+          required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充
+      description: 是否触及能力模型、FEP 清单格式、沙盒策略或三家扩展归一？
+    validations:
+      required: false

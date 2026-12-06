@@ -11,16 +11,20 @@ This README is the English companion; the authoritative, fuller Chinese document
 
 ## Status (honest)
 
-We are at **Stage 1: the rewrite scaffold + a verifiable minimal chain**. Numbers below come from real local runs.
+We are at **Stage 1: the four-layer chain is wired and the backlog is cleared** (version `0.3.0`). The Stage 2 MV3 manifest mapping landed early; full runtime compatibility across the three browsers is still open. Numbers below come from real local runs.
 
 | Piece | Status | Evidence |
 | --- | --- | --- |
-| Rust gate [crates/gate](./crates/gate/) | ✅ tested locally | `cargo test -p fenestra-gate` → 18 passed / 0 failed; clippy `-D warnings` clean |
-| Cordis 4 runtime [packages/core](./packages/core/) | ✅ tested locally | `pnpm --filter @fenestra/core test` → 11 passed / 0 failed; typecheck exit 0 |
-| Svelte 5 + Vite 8 UI [packages/ui](./packages/ui/) | ✅ built locally | `pnpm --filter @fenestra/ui build` → vite 8.3.8, 110 modules, exit 0 |
+| Rust gate [crates/gate](./crates/gate/) | ✅ tested locally | `cargo test --all-features` → 38 passed / 0 failed; clippy `-D warnings` clean |
+| Cordis 4 runtime [packages/core](./packages/core/) | ✅ tested locally | `pnpm --filter @fenestra/core test` → 15 passed / 0 failed; typecheck exit 0 |
+| Svelte 5 + Vite 8 UI [packages/ui](./packages/ui/) | ✅ built and tested | `pnpm build` → vite 8.3.8, 117 modules; `pnpm --filter @fenestra/ui test` → 11 passed |
 | Example plugins [packages/plugins](./packages/plugins/) | ✅ typechecked | `pnpm run plugins:typecheck` → 3/3 |
 | Tauri 2 shell [apps/shell/src-tauri](./apps/shell/src-tauri/) | ⚠️ **not built locally** | the sandbox lacks `libwebkit2gtk-4.1-dev`; compiled for real in CI after installing system deps |
-| End-to-end wiring (gate ↔ runtime ↔ IPC ↔ UI) | ⬜ not done | packages pass independently; integration is next |
+| End-to-end wiring (gate ↔ runtime ↔ IPC ↔ UI) | ✅ minimal loop done | runtime declares/revokes via `GateBridge`, Tauri IPC arbitrates, UI reads `gate_snapshot` |
+| Consent dialog / real permission data | ✅ done | external links and privacy red lines need explicit confirmation; no local permission mirror |
+| Example replace / restore test | ✅ done | `packages/core/test/newtab-replace.test.ts` |
+| MV3 manifest normalization (Stage 2 layer) | ✅ fixed mapping done | 8 tests in `crates/gate/src/mv3.rs`; runtime API proxies still **not done** |
+| Servo binary size / compatibility gaps | ⬜ **unverified** | no Servo binary here; `scripts/measure-servo.mjs` reports 未核验, no invented numbers |
 
 We do **not** publish unbenchmarked performance numbers and do **not** promise a release date.
 
@@ -48,15 +52,17 @@ Boundary rules: Layer A's API/ABI and the gate itself stay open forever; Layer B
 ## Reproduce locally
 
 ```bash
-cargo test -p fenestra-gate
+cargo fmt --check
+cargo test --all-features
 cargo clippy -p fenestra-gate --all-targets -- -D warnings
 pnpm install --frozen-lockfile
-pnpm --filter @fenestra/core typecheck
-pnpm --filter @fenestra/core test
-pnpm run plugins:typecheck
-pnpm --filter @fenestra/ui build
+pnpm typecheck
+pnpm test
+pnpm build
+node scripts/browser_smoke.mjs
 bash scripts/check-licenses.sh
 python3 scripts/check-docs.py
+node scripts/measure-servo.mjs   # 未核验 when no Servo binary is present
 ```
 
 The Tauri shell needs system libraries (`libwebkit2gtk-4.1-dev` and friends); it is built only in CI's `shell` job:
@@ -67,14 +73,14 @@ cargo build --manifest-path apps/shell/src-tauri/Cargo.toml
 
 ## Security invariants
 
-Default deny, least-privilege intersection, explicit per-capability consent for privacy red lines, BlastDoor-style `Untrusted<T>` outbound revalidation, and revertible registration — all in [crates/gate](./crates/gate/) with 18 tests. Reversibility on the TS side comes from Cordis 4's revertible effects ([packages/core](./packages/core/), 11 tests). See [SECURITY.md](./SECURITY.md).
+Default deny, least-privilege intersection, explicit per-capability consent for privacy red lines, BlastDoor-style `Untrusted<T>` outbound revalidation, and revertible registration — all in [crates/gate](./crates/gate/) with 38 tests. Reversibility on the TS side comes from Cordis 4's revertible effects ([packages/core](./packages/core/), 15 tests), with reversible same-name overrides handled by the runtime. See [SECURITY.md](./SECURITY.md).
 
 ## Roadmap & docs
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md) · [ROADMAP.md](./ROADMAP.md) · [PRINCIPLES.md](./PRINCIPLES.md)
 - [EXTENSIONS.md](./EXTENSIONS.md) (FEP) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [CHANGELOG.md](./CHANGELOG.md)
 
-**Stage 2 is a hard acceptance item**: full Chrome MV3 / Edge MV3 / Firefox MV3 compatibility, with first-class Fenestra-native plugins best in capability and performance. MVP does not build the compatibility layer, but the kernel API is designed for it from day one.
+**Stage 2 is a hard acceptance item**: full Chrome MV3 / Edge MV3 / Firefox MV3 *runtime API* compatibility, with first-class Fenestra-native plugins best in capability and performance. The manifest parser and the fixed MV2→V3 mapping have landed in [crates/gate/src/mv3.rs](./crates/gate/src/mv3.rs), but the runtime API proxies are still not done — Stage 2 is **not** claimed complete.
 
 ## Non-goals
 

@@ -67,6 +67,23 @@ impl Capability {
             _ => None,
         }
     }
+
+    /// 能力 → 规范权限字符串的唯一反向映射。
+    /// 与 [`Capability::from_permission`] 共同构成闸门与外部的唯一双向映射。
+    pub fn to_permission(self) -> &'static str {
+        match self {
+            Capability::DnsResolve => "net.dns",
+            Capability::NetOutbound => "net.outbound",
+            Capability::StorageWrite => "storage.write",
+            Capability::FileRead => "file.read",
+            Capability::UiNewTab => "ui.newtab",
+            Capability::ClipboardRead => "clipboard.read",
+            Capability::ProfileRead => "profile.read",
+            Capability::CameraDevice => "camera",
+            Capability::LocationDevice => "location",
+            Capability::Telemetry => "telemetry",
+        }
+    }
 }
 
 pub type PermissionSet = BTreeSet<Capability>;
@@ -227,6 +244,22 @@ pub struct DecisionRecord {
     /// 原始权限字符串（仅 `check_permission` 路径保留）。
     pub permission: Option<String>,
     pub decision: Decision,
+}
+
+/// 单项权限的可呈现视图。由闸门按「声明 ∩ 策略 ∩ 确认」计算，外部只读、不放宽。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PermissionView {
+    pub plugin: String,
+    /// 规范权限字符串（与 `Capability::to_permission` 一致）。
+    pub permission: &'static str,
+    /// 是否为隐私红线能力。
+    pub sensitive: bool,
+    /// 是否在系统策略上限内。
+    pub policy_allowed: bool,
+    /// 是否已获用户逐项确认（非隐私能力恒为 true）。
+    pub confirmed: bool,
+    /// 当前是否实际放行。
+    pub granted: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -430,6 +463,58 @@ impl Gate {
             .insert(cap);
     }
 
+    /// 权限字符串入口的用户确认：字符串无法解析时不作任何变更（默认拒绝）。
+    pub fn confirm_permission(&mut self, plugin: &str, permission: &str) -> Option<Capability> {
+        let cap = Capability::from_permission(permission)?;
+        self.confirm(plugin, cap);
+        Some(cap)
+    }
+
+    /// 撤销用户对某能力的逐项确认；未声明的能力不受影响。
+    pub fn unconfirm(&mut self, plugin: &str, cap: Capability) {
+        if let Some(set) = self.confirmed.get_mut(plugin) {
+            set.remove(&cap);
+        }
+    }
+
+    /// 撤销单个能力：从声明与确认中移除，之后按默认拒绝。
+    /// 登记项保留到插件卸载时统一逆序回滚，避免出现半撤销状态。
+    pub fn revoke_capability(&mut self, plugin: &str, cap: Capability) {
+        if let Some(set) = self.declared.get_mut(plugin) {
+            set.remove(&cap);
+        }
+        if let Some(set) = self.confirmed.get_mut(plugin) {
+            set.remove(&cap);
+        }
+    }
+
+    /// 已声明权限的只读视图，供 IPC / 插件管理页呈现真实闸门状态。
+    /// 只列声明项；`granted` 严格按最小权限交集计算，不在此处放宽。
+    pub fn permission_views(&self) -> Vec<PermissionView> {
+        self.declared
+            .iter()
+            .flat_map(|(plugin, caps)| {
+                caps.iter().map(move |&cap| {
+                    let sensitive = cap.is_privacy_sensitive();
+                    let policy_allowed = self.policy.contains(&cap);
+                    let confirmed = !sensitive
+                        || self
+                            .confirmed
+                            .get(plugin)
+                            .is_some_and(|set| set.contains(&cap));
+                    PermissionView {
+                        plugin: plugin.clone(),
+                        permission: cap.to_permission(),
+                        sensitive,
+                        policy_allowed,
+                        confirmed,
+                        granted: policy_allowed && (!sensitive || confirmed),
+                    }
+                })
+            })
+            .collect()
+    }
+
     pub fn declared(&self, plugin: &str) -> PermissionSet {
         self.declared.get(plugin).cloned().unwrap_or_default()
     }
@@ -445,9 +530,7 @@ impl Gate {
             .iter()
             .copied()
             .filter(|c| self.policy.contains(c))
-            .filter(|c| {
-                !c.is_privacy_sensitive() || confirmed.is_some_and(|s| s.contains(c))
-            })
+            .filter(|c| !c.is_privacy_sensitive() || confirmed.is_some_and(|s| s.contains(c)))
             .collect()
     }
 
@@ -521,7 +604,8 @@ impl Gate {
     pub fn revoke(&mut self, plugin: &str) -> Vec<Grant> {
         self.declared.remove(plugin);
         self.confirmed.remove(plugin);
-        self.registry.extract(|grant| grant.plugin.as_str() == plugin)
+        self.registry
+            .extract(|grant| grant.plugin.as_str() == plugin)
     }
 
     /// 当前仍在册的登记数量（用于断言「卸载无残留」）。
@@ -568,15 +652,9 @@ mod tests {
     #[test]
     fn allow_after_declare_and_policy() {
         let mut gate = Gate::new();
-        gate.set_policy(policy(&[
-            Capability::DnsResolve,
-            Capability::NetOutbound,
-        ]));
+        gate.set_policy(policy(&[Capability::DnsResolve, Capability::NetOutbound]));
         gate.declare("accel", caps(&[Capability::DnsResolve]));
-        assert_eq!(
-            gate.check("accel", Capability::DnsResolve),
-            Decision::Allow
-        );
+        assert_eq!(gate.check("accel", Capability::DnsResolve), Decision::Allow);
         assert!(gate.check("accel", Capability::DnsResolve).is_allowed());
         assert_eq!(gate.registrations(), 1);
     }
@@ -607,19 +685,13 @@ mod tests {
             gate.check("accel", Capability::NetOutbound),
             Decision::Deny(DenyReason::PolicyForbidden)
         );
-        assert_eq!(
-            gate.check("accel", Capability::DnsResolve),
-            Decision::Allow
-        );
+        assert_eq!(gate.check("accel", Capability::DnsResolve), Decision::Allow);
     }
 
     #[test]
     fn effective_is_minimum_privilege_intersection() {
         let mut gate = Gate::new();
-        gate.set_policy(policy(&[
-            Capability::DnsResolve,
-            Capability::StorageWrite,
-        ]));
+        gate.set_policy(policy(&[Capability::DnsResolve, Capability::StorageWrite]));
         gate.declare(
             "accel",
             caps(&[Capability::DnsResolve, Capability::FileRead]),
@@ -654,10 +726,7 @@ mod tests {
             Decision::Deny(DenyReason::ConsentRequired)
         );
         gate.confirm("p", Capability::ClipboardRead);
-        assert_eq!(
-            gate.check("p", Capability::ClipboardRead),
-            Decision::Allow
-        );
+        assert_eq!(gate.check("p", Capability::ClipboardRead), Decision::Allow);
     }
 
     #[test]
@@ -672,10 +741,7 @@ mod tests {
             caps(&[Capability::ClipboardRead, Capability::ProfileRead]),
         );
         gate.confirm("p", Capability::ClipboardRead);
-        assert_eq!(
-            gate.check("p", Capability::ClipboardRead),
-            Decision::Allow
-        );
+        assert_eq!(gate.check("p", Capability::ClipboardRead), Decision::Allow);
         assert_eq!(
             gate.check("p", Capability::ProfileRead),
             Decision::Deny(DenyReason::ConsentRequired)
@@ -791,10 +857,7 @@ mod tests {
     #[test]
     fn gate_revoke_clears_declaration_and_consent_without_residue() {
         let mut gate = Gate::new();
-        gate.set_policy(policy(&[
-            Capability::DnsResolve,
-            Capability::ClipboardRead,
-        ]));
+        gate.set_policy(policy(&[Capability::DnsResolve, Capability::ClipboardRead]));
         gate.declare(
             "accel",
             caps(&[Capability::DnsResolve, Capability::ClipboardRead]),
@@ -973,11 +1036,15 @@ mod tests {
     #[test]
     fn external_url_error_has_actionable_message() {
         assert_eq!(
-            validate_external_http_url("file:///etc/passwd").unwrap_err().message(),
+            validate_external_http_url("file:///etc/passwd")
+                .unwrap_err()
+                .message(),
             "只允许 http:// 或 https:// 链接"
         );
         assert_eq!(
-            validate_external_http_url("http://127.0.0.1").unwrap_err().message(),
+            validate_external_http_url("http://127.0.0.1")
+                .unwrap_err()
+                .message(),
             "不允许用系统浏览器打开本机 / 内网地址"
         );
     }
@@ -998,9 +1065,7 @@ mod tests {
             caps(&[Capability::DnsResolve, Capability::NetOutbound]),
         );
         assert!(gate.check_permission("newtab", "ui.newtab").is_allowed());
-        assert!(gate
-            .check_permission("accelerate", "net.dns")
-            .is_allowed());
+        assert!(gate.check_permission("accelerate", "net.dns").is_allowed());
         assert!(gate
             .check_permission("accelerate", "net.preconnect")
             .is_allowed());
@@ -1013,5 +1078,89 @@ mod tests {
             gate.check_permission("stranger", "net.dns"),
             Decision::Deny(DenyReason::NotDeclared)
         );
+    }
+
+    #[test]
+    fn capability_permission_mapping_roundtrips() {
+        for cap in [
+            Capability::UiNewTab,
+            Capability::DnsResolve,
+            Capability::NetOutbound,
+            Capability::StorageWrite,
+            Capability::FileRead,
+            Capability::ClipboardRead,
+            Capability::ProfileRead,
+            Capability::CameraDevice,
+            Capability::LocationDevice,
+            Capability::Telemetry,
+        ] {
+            assert_eq!(Capability::from_permission(cap.to_permission()), Some(cap));
+        }
+    }
+
+    #[test]
+    fn permission_views_reflect_policy_and_consent() {
+        let mut gate = Gate::new();
+        gate.set_policy(policy(&[
+            Capability::DnsResolve,
+            Capability::ClipboardRead,
+            Capability::Telemetry,
+        ]));
+        gate.declare(
+            "p",
+            caps(&[
+                Capability::DnsResolve,
+                Capability::ClipboardRead,
+                Capability::Telemetry,
+                Capability::FileRead,
+            ]),
+        );
+        let views = gate.permission_views();
+        assert_eq!(views.len(), 4);
+        let find = |p: &'static str| views.iter().find(|v| v.permission == p).unwrap().clone();
+
+        let dns = find("net.dns");
+        assert!(dns.granted && !dns.sensitive && dns.policy_allowed && dns.confirmed);
+        let clip = find("clipboard.read");
+        assert!(!clip.granted && clip.sensitive && clip.policy_allowed && !clip.confirmed);
+        let file = find("file.read");
+        assert!(!file.granted && !file.policy_allowed);
+        let telemetry = find("telemetry");
+        assert!(!telemetry.granted);
+
+        assert_eq!(
+            gate.confirm_permission("p", "clipboard.read"),
+            Some(Capability::ClipboardRead)
+        );
+        // 视图是快照：确认后必须重新读取才能看到新状态。
+        assert!(gate
+            .permission_views()
+            .iter()
+            .any(|v| v.permission == "clipboard.read" && v.granted));
+        assert_eq!(gate.confirm_permission("p", "no.such.permission"), None);
+
+        gate.unconfirm("p", Capability::ClipboardRead);
+        let clip = gate
+            .permission_views()
+            .into_iter()
+            .find(|v| v.permission == "clipboard.read")
+            .unwrap();
+        assert!(!clip.granted && !clip.confirmed);
+    }
+
+    #[test]
+    fn revoke_capability_makes_it_default_denied() {
+        let mut gate = Gate::new();
+        gate.set_policy(policy(&[Capability::DnsResolve]));
+        gate.declare("p", caps(&[Capability::DnsResolve]));
+        gate.confirm("p", Capability::DnsResolve);
+        assert!(gate.check("p", Capability::DnsResolve).is_allowed());
+        gate.revoke_capability("p", Capability::DnsResolve);
+        assert_eq!(
+            gate.check("p", Capability::DnsResolve),
+            Decision::Deny(DenyReason::NotDeclared)
+        );
+        assert!(gate.permission_views().is_empty());
+        assert_eq!(gate.registrations(), 1, "登记在卸载时统一回滚");
     }
 }
