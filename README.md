@@ -66,7 +66,7 @@ Fenestra 是一个**极小的浏览器空壳**：窗口、地址栏、标签页�
 | 🌐 打开真实网页 / 渲染引擎替换 | ✅ 窗口内加载已打通 | 输入 http(s) 后在窗口内真实加载（Tauri 原生 `<webview>`，预览降级 `<iframe>`）；`browser:smoke` 真机断言；渲染引擎替换点保留。目标站若返回 `X-Frame-Options` / CSP `frame-ancestors` 禁止被嵌入，会显示空白，这是站点策略而非本壳限制 |
 | 🔒 敏感操作授权弹窗 / 权限数据接真闸门 | ⬜ 未做 | 插件管理页当前使用本地镜像数据 |
 
-> **下载说明**：Release 资产单向镜像到 [Gitee](https://gitee.com/codecloud-dev/Fenestra/releases)；Gitee 单附件上限 100MB，超过该大小的 APK 只在 [GitHub Release](https://github.com/codecloud-dev/Fenestra/releases) 提供。
+> **下载说明**：Release 资产单向镜像到 [Gitee](https://gitee.com/codecloud-dev/Fenestra/releases)；Gitee 单附件上限 100MB，超过该大小的文件（APK / AppImage）以 16MB 分片提供（`文件名.part00`、`part01`…），并附 `文件名.sha256` 与 `文件名.merge.sh`：把分片与这两个文件放同一目录，执行 `sh 文件名.merge.sh` 即还原并校验。也可从 [GitHub Release](https://github.com/codecloud-dev/Fenestra/releases) 下载整包。
 
 **一句话**：安全闸门、插件生命周期、前端壳这三块「本体」已真跑通并有测试；把它们串成一个能打开真实网页、能弹授权框的完整浏览器，还没做完。
 
