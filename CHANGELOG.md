@@ -2,6 +2,19 @@
 
 > 格式：按版本倒序。所有「通过」均来自真实执行，不写未验证的性能数字、不承诺工期。
 
+## 0.3.1 · 官方 Bundle 与插槽 owner 可核对（2026-12-10）
+
+版本：根 `package.json` / `Cargo.toml` 0.3.0 → 0.3.1；`@fenestra/core` 0.2.0 → 0.2.1。
+
+### 新增
+
+- `PluginRuntime.installDefaultBundle()` 将官方内置能力作为普通插件安装：第三方可同名覆盖，禁用覆盖者后 Cordis Fiber 逆序回滚自动恢复官方实现；`isOfficialBundle()` / `resolveOwner()` 让 UI 与测试能核对「当前插槽背后是谁」。
+- 唯一信任锚收敛为 `market.official`，`kernel.*` 不再特殊保留；与 moxsh-terminal MFP Bundle 模型和 moxsh-plugins 目录策略保持一致。
+
+### 验证
+
+- `pnpm --filter @fenestra/core test` 全绿，新增官方 bundle 替换 / owner 恢复回归；`pnpm typecheck` 通过。
+
 ## 0.3.0 · 四层闭环 + 真闸门权限数据 + 授权弹窗（2026-12-06）
 
 版本：根 `package.json` 0.2.2 → 0.3.0；根 `Cargo.toml` 0.2.1 → 0.3.0；同步 Tauri 外壳 `Cargo.toml` 与 `tauri.conf.json`。

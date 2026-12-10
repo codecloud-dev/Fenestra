@@ -14,6 +14,11 @@
 import { Context } from 'cordis'
 import type { Component, Fiber } from 'cordis'
 
+/** 官方内置能力只是默认 bundle，不是不可替换内核。 */
+export const OFFICIAL_BUNDLE_OWNER = 'bundle.official'
+/** 唯一不可替换的信任锚：官方插件市场本体。 */
+export const OFFICIAL_MARKET_ID = 'market.official'
+
 export interface PluginMeta {
   name: string
   version?: string
@@ -76,6 +81,10 @@ export class PluginRuntime {
   private readonly defs = new Map<string, PluginDefinition>()
   private readonly fibers = new Map<string, Fiber>()
   private readonly records = new Map<string, PluginRecord>()
+  /** 作为默认 bundle 安装的官方插件；它们与第三方走同一套插槽生命周期。 */
+  private readonly officialBundles = new Set<string>()
+  /** 服务名 → 当前原始 provider（不含覆盖者），用于 Consumer 侧显示 owner。 */
+  private readonly providers = new Map<string, string>()
   /** 正在启用中的插件 → 其 enable Promise，用于并发 enable 去重。 */
   private readonly enabling = new Map<string, Promise<PluginRecord>>()
 
@@ -149,6 +158,31 @@ export class PluginRuntime {
     return this.enable(id)
   }
 
+  /**
+   * 安装官方默认 bundle。它仍是普通插件：可被第三方覆盖，禁用后自动恢复。
+   * 唯一不允许第三方冒充的是官方市场信任锚。
+   */
+  async installDefaultBundle(
+    id: string,
+    def: PluginDefinition,
+    trusted = false,
+  ): Promise<PluginRecord> {
+    if (trusted && id !== OFFICIAL_MARKET_ID) {
+      throw new Error(`only ${OFFICIAL_MARKET_ID} may be installed as trust anchor`)
+    }
+    const record = await this.install(id, def)
+    this.officialBundles.add(id)
+    return record
+  }
+
+  isOfficialBundle(id: string): boolean {
+    return this.officialBundles.has(id)
+  }
+
+  isTrustAnchor(id: string): boolean {
+    return id === OFFICIAL_MARKET_ID
+  }
+
   /** 禁用：dispose Fiber，逆序回滚该插件全部登记；保留定义，可再次启用。 */
   async disable(id: string): Promise<void> {
     const fiber = this.fibers.get(id)
@@ -199,6 +233,11 @@ export class PluginRuntime {
     return this.ctx.get(name) as T | undefined
   }
 
+  /** 解析插槽当前 owner：第三方覆盖优先于原始 provider。 */
+  resolveOwner(name: string): string | undefined {
+    return this.overrides.get(name)?.plugin ?? this.providers.get(name)
+  }
+
   private createApi(ctx: Context, id: string, meta: PluginMeta): FenestraApi {
     const on = ctx.on.bind(ctx) as unknown as (
       name: string,
@@ -226,6 +265,13 @@ export class PluginRuntime {
           return
         }
         ctx.provide(name, value)
+        this.providers.set(name, id)
+        ctx.effect(
+          () => () => {
+            if (this.providers.get(name) === id) this.providers.delete(name)
+          },
+          `${id}:owner:${name}`,
+        )
       },
       get: <T>(name: string): T | undefined => this.resolve<T>(name),
       effect: (label, setup, cleanup): void => {

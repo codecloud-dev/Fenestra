@@ -4,6 +4,7 @@ import { Context } from 'cordis'
 import {
   PluginRuntime,
   definePlugin,
+  OFFICIAL_BUNDLE_OWNER,
   type PluginDefinition,
 } from '../src/index.ts'
 
@@ -264,4 +265,34 @@ test('Cordis 原生 ctx.effect 的 cleanup 由 fiber.dispose 逆序触发', asyn
   assert.deepEqual(log, ['s1', 's2'])
   await fiber.dispose()
   assert.deepEqual(log, ['s1', 's2', 'c2', 'c1'])
+})
+
+// 12. 官方 bundle 也是普通插件：可替换、可恢复，owner 可见
+test('官方默认 bundle 插槽可被第三方替换，禁用后自动恢复', async () => {
+  const runtime = new PluginRuntime()
+  const official = definePlugin({
+    meta: { name: 'official-newtab' },
+    apply: (_ctx, api) => {
+      api.effect('render', () => api.provide('newtab', { source: 'official' }), () => {})
+    },
+  })
+  await runtime.installDefaultBundle('newtab.official', official)
+  assert.equal(runtime.isOfficialBundle('newtab.official'), true)
+  assert.equal(runtime.resolveOwner('newtab'), 'newtab.official')
+  assert.deepEqual(runtime.resolve('newtab'), { source: 'official' })
+
+  const replacement = definePlugin({
+    meta: { name: 'third-party-newtab' },
+    apply: (_ctx, api) => {
+      api.effect('render', () => api.provide('newtab', { source: 'third' }), () => {})
+    },
+  })
+  await runtime.install('newtab.third', replacement)
+  assert.equal(runtime.resolveOwner('newtab'), 'newtab.third')
+  assert.deepEqual(runtime.resolve('newtab'), { source: 'third' })
+
+  await runtime.disable('newtab.third')
+  assert.equal(runtime.resolveOwner('newtab'), 'newtab.official')
+  assert.deepEqual(runtime.resolve('newtab'), { source: 'official' })
+  assert.equal(OFFICIAL_BUNDLE_OWNER, 'bundle.official')
 })
