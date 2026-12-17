@@ -80,4 +80,19 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
 }
 
+// Tauri 生成的 RustWebViewClient.kt 被 .gitignore 排除，直接编辑会在重新生成后丢失。
+// 这里在每次 preBuild 前幂等注入渲染进程崩溃兜底，保证源码和 APK 始终一致。
+val patchGeneratedWebViewClient by tasks.registering(Exec::class) {
+    val script = rootProject.file("../../../../../scripts/patch_tauri_webview_client.py")
+    val generated = file("src/main/java/dev/codecloud/fenestra/generated/RustWebViewClient.kt")
+    inputs.file(script)
+    inputs.file(generated)
+    outputs.file(generated)
+    commandLine("python3", script.absolutePath, generated.absolutePath)
+}
+
+tasks.named("preBuild") {
+    dependsOn(patchGeneratedWebViewClient)
+}
+
 apply(from = file("tauri.build.gradle.kts"))

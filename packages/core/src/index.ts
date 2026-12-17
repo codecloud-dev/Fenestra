@@ -292,3 +292,15 @@ export class PluginRuntime {
     }
   }
 }
+
+// ── Android/Tauri 边界安全（最小权限 + origin 守卫）──
+export {
+  TAURI_ANDROID_ORIGINS,
+  assertTrustedAndroidOrigin,
+  buildAndroidCapabilityPlan,
+  checkAndroidOrigin,
+  redactIpcParams,
+  type CapabilityInput,
+  type CapabilityPlan,
+  type OriginCheck,
+} from './android-security.js'

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { rubberBand } from './gesture.js'
+  import { shouldUseSvgRefraction } from './perf.js'
   import { PluginRuntime, definePlugin, type PluginDefinition } from '@fenestra/core'
   import { newtabPlugin } from '@fenestra/plugin-newtab'
   import { acceleratePlugin } from '@fenestra/plugin-accelerate'
@@ -396,6 +397,13 @@
 
   // 生成并注入某一块玻璃的位移图与边缘 mask。
   function setupGlass(key: GlassKey, el: HTMLElement): void {
+    // 移动端 / 软件渲染 / 减少动态效果时，CSS 已经给出完整玻璃观感；
+    // 不生成逐像素 PNG，避免首屏主线程被 20 万像素循环拖到 ANR。
+    if (document.documentElement.dataset.lgRefraction !== 'svg') {
+      el.style.removeProperty('--lg-edge-mask')
+      el.style.removeProperty('--lg-refraction')
+      return
+    }
     const rect = el.getBoundingClientRect()
     if (rect.width < 2 || rect.height < 2) return
     const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 20
@@ -611,15 +619,20 @@
     const uaData = (navigator as Navigator & {
       userAgentData?: { brands?: { brand: string }[] }
     }).userAgentData
-    const brands = uaData?.brands?.map((b) => b.brand) ?? []
-    const isChromium =
-      brands.includes('Chromium') ||
-      (/Chrome\/\d/.test(navigator.userAgent) && !/Firefox\//.test(navigator.userAgent))
     const svgCapable =
       CSS.supports('backdrop-filter', 'url("#lg-probe")') ||
       CSS.supports('-webkit-backdrop-filter', 'url("#lg-probe")')
-    if (isChromium && svgCapable) {
+    if (
+      shouldUseSvgRefraction({
+        userAgent: navigator.userAgent,
+        brands: uaData?.brands?.map((b) => b.brand) ?? [],
+        svgCapable,
+        reducedMotion: reducedMotion(),
+      })
+    ) {
       document.documentElement.dataset.lgRefraction = 'svg'
+    } else {
+      delete document.documentElement.dataset.lgRefraction
     }
 
     // 事件用原生监听挂在 .lg / .tabs 上：避免在纯装饰 div 上写 Svelte 事件属性

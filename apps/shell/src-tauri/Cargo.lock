@@ -757,11 +757,11 @@ dependencies = [
 
 [[package]]
 name = "fenestra-gate"
-version = "0.3.0"
+version = "0.3.2"
 
 [[package]]
 name = "fenestra-shell"
-version = "0.3.0"
+version = "0.3.2"
 dependencies = [
  "fenestra-gate",
  "serde",

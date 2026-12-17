@@ -2,6 +2,21 @@
 
 > 格式：按版本倒序。所有「通过」均来自真实执行，不写未验证的性能数字、不承诺工期。
 
+## 未发布 · Android 边界安全助手（2026-12-12）
+
+版本：根 `package.json` / `Cargo.toml` / Tauri 配置保持 0.3.1（与已从最新源码构建的 APK 一致）；`@fenestra/core` 0.2.1 → 0.2.2。
+
+### 新增
+
+- `checkAndroidOrigin()` / `assertTrustedAndroidOrigin()`：只接受 Tauri Android 本地 origin，显式拒绝空 origin、`file:` / `data:` 与远程域名；错误带明确 reason，避免把 IVY 混淆当成正常来源。
+- `buildAndroidCapabilityPlan()`：按「默认拒绝、按需授权」生成 capability 列表；未声明 IPC 权限时给出告警。
+- `redactIpcParams()`：按敏感键名对 token / cookie / secret / password 等参数脱敏，避免凭据进入日志。
+- 新增 `packages/core/test/android-security.test.ts`，覆盖 origin 判定、最小权限与脱敏。
+
+### 验证
+
+- `pnpm --filter @fenestra/core test` 与 `pnpm --filter @fenestra/core typecheck` 通过。
+
 ## 0.3.1 · 官方 Bundle 与插槽 owner 可核对（2026-12-10）
 
 版本：根 `package.json` / `Cargo.toml` 0.3.0 → 0.3.1；`@fenestra/core` 0.2.0 → 0.2.1。

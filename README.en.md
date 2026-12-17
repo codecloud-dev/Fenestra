@@ -11,7 +11,7 @@ This README is the English companion; the authoritative, fuller Chinese document
 
 ## Status (honest)
 
-We are at **Stage 1: the four-layer chain is wired and the backlog is cleared** (version `0.3.0`). The Stage 2 MV3 manifest mapping landed early; full runtime compatibility across the three browsers is still open. Numbers below come from real local runs.
+We are at **Stage 1: the four-layer chain is wired and the backlog is cleared** (version `0.3.2`). The Stage 2 MV3 manifest mapping landed early; full runtime compatibility across the three browsers is still open. Numbers below come from real local runs.
 
 | Piece | Status | Evidence |
 | --- | --- | --- |
