@@ -2,6 +2,27 @@
 
 > 格式：按版本倒序。所有「通过」均来自真实执行，不写未验证的性能数字、不承诺工期。
 
+## [0.3.2.0100] - 2026-12-20
+
+版本：大改仓按规则在第四段追加 4 位 `.0100`，`0.3.2` → `0.3.2.0100`。`package.json` / `tauri.conf.json` / `README(.en).md` / `ROADMAP.md` / tag / Release 用四段；**Cargo.toml 保持三段 `0.3.2`**——Cargo 按 semver 解析版本，实测四段报 `unexpected character '.' after patch version number`（EXIT 101），历史版本不回退。
+
+### 新增
+
+- `docs/ai-workspace.md`：AI 原生浏览器壳设计契约——本地 mox-llm-studio 经插件接入（`provide('ai.inference')` 供其他插件复用）、页面内容作 AI 上下文（选区优先 + `PageContextRead` 逐项确认 + `gate_audit` 有界审计）、WebGPU / `moxwebgpu` 作为可替换渲染引擎加速（无 GPU / SwiftShader / Android 回退 CSS）、隐私离线保证。明确区分【已落地】与【设计】，不写未验证性能数字。
+- 版本四段限制如实记录：`tauri-build` 与 tauri CLI 均要求 `version` 为 semver 字符串，四段 `0.3.2.0100` 在配置解析阶段即被拒绝（`tauri.conf.json > version must be a semver string`）。交付配置保持四段；构建时分别用 `--config '{"version":"0.3.2"}'`（deb）与临时切三段（APK，构建后恢复四段）绕过，安装包因此带 semver 三段版本号。
+
+### 构建（真实执行，均设超时）
+
+- 工具链：`pnpm 10.28.2`、`cargo / rustc 1.93.0`、`tauri-cli 2.12.4`、`webkit2gtk-4.1 2.52.6`、Android SDK NDK `27.0.12077973`（`/opt/android-sdk`）。
+- **deb ✅**：`pnpm exec tauri build --bundles deb --config '{"version":"0.3.2"}'` EXIT=0，产出 `Fenestra_0.3.2_amd64.deb`（2.95 MiB，2026-12-20 16:03），前端 `vite 8.3.8` 119 modules 重建。
+- **APK ✅**：`pnpm exec tauri android build --target aarch64`（临时三段配置 + SDK/NDK）EXIT=0，产出 `app-universal-release-unsigned.apk`（11.4 MB）与 `app-universal-release.aab`（5.2 MB），2026-12-20 16:08；未签名（未配置签名密钥）。
+- **Windows exe ⬜ 阻塞**：`rustup target add x86_64-pc-windows-gnu` 两次尝试（90s / 120s 超时）均卡在 `downloading component rust-std`，EXIT=124；虽 `x86_64-w64-mingw32-gcc` 链接器存在，但缺 Rust std target 无法交叉编译，未产出 exe，不伪造。
+
+### 验证
+
+- `python3 scripts/check-docs.py` EXIT=0（12 份根 markdown）；`docs/ai-workspace.md` 的 11 个相对链接 0 缺失。
+- 版本号分布全仓核对（排除 `node_modules` / `target` / `dist` / `gen`）：四段在 package.json / tauri.conf.json / README(.en).md / ROADMAP.md，三段仅在两个 Cargo.toml。
+
 ## 未发布 · Android 边界安全助手（2026-12-12）
 
 版本：根 `package.json` / `Cargo.toml` / Tauri 配置保持 0.3.1（与已从最新源码构建的 APK 一致）；`@fenestra/core` 0.2.1 → 0.2.2。
