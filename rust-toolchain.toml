@@ -1,0 +1,4 @@
+# 固定 Rust 工具链，使本地与 CI 的 lint / 测试结果一致。
+[toolchain]
+channel = "stable"
+components = ["clippy", "rustfmt"]

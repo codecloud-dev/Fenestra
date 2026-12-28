@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 
 /// Manifest V3 扩展兼容层：解析 / 校验 / 归一到能力模型。
 pub mod mv3;
@@ -102,6 +103,7 @@ pub enum ExternalUrlError {
     CredentialsNotAllowed,
     InvalidPort,
     LocalTarget,
+    DnsResolutionFailed,
 }
 
 impl ExternalUrlError {
@@ -114,41 +116,130 @@ impl ExternalUrlError {
             Self::CredentialsNotAllowed => "外链不允许携带用户名密码",
             Self::InvalidPort => "端口号非法",
             Self::LocalTarget => "不允许用系统浏览器打开本机 / 内网地址",
+            Self::DnsResolutionFailed => "域名解析失败或没有可用地址",
         }
     }
 }
 
-fn parse_ipv4(host: &str) -> Option<[u8; 4]> {
+fn parse_port(port: &str) -> Result<u16, ExternalUrlError> {
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ExternalUrlError::InvalidPort);
+    }
+    let n: u32 = port.parse().map_err(|_| ExternalUrlError::InvalidPort)?;
+    if n == 0 || n > 65535 {
+        return Err(ExternalUrlError::InvalidPort);
+    }
+    Ok(n as u16)
+}
+
+/// 解析 inet_aton 风格的数字 IPv4（如 `127.1`、`2130706433`、`0x7f.0.0.1`）。
+/// 这些写法不是标准点分十进制，但系统解析器会按本机地址解释，必须显式识别。
+fn parse_legacy_ipv4(host: &str) -> Option<Ipv4Addr> {
     let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() != 4 {
+    if parts.is_empty() || parts.len() > 4 {
         return None;
     }
+    let last_width = 5 - parts.len();
     let mut out = [0u8; 4];
     for (i, p) in parts.iter().enumerate() {
-        if p.is_empty() || p.len() > 3 || !p.bytes().all(|b| b.is_ascii_digit()) {
+        if p.is_empty() {
             return None;
         }
-        out[i] = p.parse().ok()?;
+        let (digits, base) = if let Some(hex) = p.strip_prefix("0x") {
+            (hex, 16u32)
+        } else if p.len() > 1 && p.starts_with('0') {
+            (&p[1..], 8u32)
+        } else {
+            (*p, 10u32)
+        };
+        if digits.is_empty()
+            || !digits.bytes().all(|b| match base {
+                16 => b.is_ascii_hexdigit(),
+                8 => (b'0'..=b'7').contains(&b),
+                _ => b.is_ascii_digit(),
+            })
+        {
+            return None;
+        }
+        let value = u32::from_str_radix(digits, base).ok()?;
+        if i + 1 == parts.len() {
+            if u64::from(value) >= (1u64 << (8 * last_width)) {
+                return None;
+            }
+            let bytes = value.to_be_bytes();
+            out[i..4].copy_from_slice(&bytes[4 - last_width..]);
+        } else {
+            if value > u8::MAX as u32 {
+                return None;
+            }
+            out[i] = value as u8;
+        }
     }
-    Some(out)
+    Some(Ipv4Addr::from(out))
 }
 
-fn is_local_ipv4(ip: [u8; 4]) -> bool {
-    let [a, b, _, _] = ip;
-    a == 0
-        || a == 10
-        || a == 127
-        || (a == 100 && (64..=127).contains(&b))
-        || (a == 169 && b == 254)
-        || (a == 172 && (16..=31).contains(&b))
-        || (a == 192 && (b == 0 || b == 168))
-        || (a == 198 && (b == 18 || b == 19))
-        || a >= 224
+fn is_non_public_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || a >= 240 // 保留段 240/4
+        || a == 0
+        || (a == 100 && (64..=127).contains(&b)) // CGNAT 100.64/10
+        || (a == 192 && b == 0 && c == 0) // IETF 协议分配 192.0.0/24
+        || (a == 192 && b == 0 && c == 2) // 文档段
+        || (a == 198 && (b == 18 || b == 19)) // 基准测试段
+        || (a == 198 && b == 51 && c == 100) // 文档段
+        || (a == 203 && b == 0 && c == 113) // 文档段
+}
+
+fn is_non_public_ipv6(ip: Ipv6Addr) -> bool {
+    let o = ip.octets();
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return true;
+    }
+    // 文档段 2001:db8::/32、链路本地 fe80::/10、唯一本地 fc00::/7、
+    // 站点本地 fec0::/10、仅丢弃段 100::/64 与 Teredo 2001::/32。
+    let documentation = o[..4] == [0x20, 0x01, 0x0d, 0xb8];
+    let link_local = o[0] == 0xfe && (o[1] & 0xc0) == 0x80;
+    let unique_local = (o[0] & 0xfe) == 0xfc;
+    let site_local = o[0] == 0xfe && (o[1] & 0xc0) == 0xc0;
+    let discard = o[..8] == [0x01, 0x00, 0, 0, 0, 0, 0, 0];
+    let teredo = o[..4] == [0x20, 0x01, 0, 0];
+    if documentation || link_local || unique_local || site_local || discard || teredo {
+        return true;
+    }
+    let embedded_ipv4 = if o[..12] == [0; 12] || ip.to_ipv4_mapped().is_some() {
+        // IPv4 兼容 / IPv4 映射地址：末 4 字节就是 IPv4。
+        Ipv4Addr::new(o[12], o[13], o[14], o[15])
+    } else if o[..12] == [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] {
+        // NAT64 知名前缀 64:ff9b::/96。
+        Ipv4Addr::new(o[12], o[13], o[14], o[15])
+    } else if o[0] == 0x20 && o[1] == 0x02 {
+        // 6to4 2002::/16：第 3..6 字节嵌入 IPv4。
+        Ipv4Addr::new(o[2], o[3], o[4], o[5])
+    } else {
+        return false;
+    };
+    is_non_public_ipv4(embedded_ipv4)
+}
+
+fn is_non_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_non_public_ipv4(v4),
+        IpAddr::V6(v6) => is_non_public_ipv6(v6),
+    }
 }
 
 /// 校验「交给系统浏览器打开」的 URL。只接收 http(s) 公网链接，拒绝把
 /// `file://` / `javascript:` / 本机与内网地址交给外部程序；返回规范化后的
 /// 原串（仅去首尾空白），不改写用户输入的路径与查询。
+///
+/// 主机先按 IP 字面量（含 IPv6 与 inet_aton 数字形式）分类；非字面量的域名
+/// 走系统解析器，所有解析结果都必须为公网地址，任一私网即拒绝。
 pub fn validate_external_http_url(raw: &str) -> Result<String, ExternalUrlError> {
     let url = raw.trim();
     if url.is_empty() {
@@ -169,27 +260,40 @@ pub fn validate_external_http_url(raw: &str) -> Result<String, ExternalUrlError>
     if authority.contains('@') {
         return Err(ExternalUrlError::CredentialsNotAllowed);
     }
-    let (host, port) = if let Some(inner) = rest.split('/').next().unwrap_or("").strip_prefix('[') {
-        // IPv6 literal：外壳不构造这类外链，直接拒绝以免端口/区域 ID 解析歧义。
-        let _ = inner;
-        return Err(ExternalUrlError::LocalTarget);
-    } else {
-        match authority.rfind(':') {
-            Some(i) => {
-                let p = &authority[i + 1..];
-                if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(ExternalUrlError::InvalidPort);
-                }
-                let n: u32 = p.parse().map_err(|_| ExternalUrlError::InvalidPort)?;
-                if n == 0 || n > 65535 {
-                    return Err(ExternalUrlError::InvalidPort);
-                }
-                (&authority[..i], Some(n))
+    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        // IPv6 字面量：[地址] 或 [地址]:端口；拒绝区域 ID 以免 Scope 歧义。
+        let end = bracketed
+            .find(']')
+            .ok_or(ExternalUrlError::InvalidPort)?;
+        let literal = &bracketed[..end];
+        if literal.contains('%') {
+            return Err(ExternalUrlError::LocalTarget);
+        }
+        let ip: IpAddr = literal
+            .parse::<Ipv6Addr>()
+            .map(IpAddr::V6)
+            .map_err(|_| ExternalUrlError::InvalidPort)?;
+        let tail = &bracketed[end + 1..];
+        match tail {
+            "" => {}
+            rest if rest.starts_with(':') => {
+                parse_port(&rest[1..])?;
             }
-            None => (authority, None),
+            _ => return Err(ExternalUrlError::InvalidPort),
+        };
+        if is_non_public_ip(ip) {
+            return Err(ExternalUrlError::LocalTarget);
+        }
+        return Ok(url.to_string());
+    } else {
+        if authority.contains('[') || authority.contains(']') {
+            return Err(ExternalUrlError::InvalidPort);
+        }
+        match authority.rfind(':') {
+            Some(i) => (authority[..i].to_string(), Some(parse_port(&authority[i + 1..])?)),
+            None => (authority.to_string(), None),
         }
     };
-    let _ = port;
     let host = host.trim_end_matches('.');
     if host.is_empty() {
         return Err(ExternalUrlError::MissingHost);
@@ -197,10 +301,28 @@ pub fn validate_external_http_url(raw: &str) -> Result<String, ExternalUrlError>
     if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") {
         return Err(ExternalUrlError::LocalTarget);
     }
-    if let Some(ip) = parse_ipv4(host) {
-        if is_local_ipv4(ip) {
+    if let Some(ip) = host
+        .parse::<IpAddr>()
+        .ok()
+        .or_else(|| parse_legacy_ipv4(host).map(IpAddr::V4))
+    {
+        if is_non_public_ip(ip) {
             return Err(ExternalUrlError::LocalTarget);
         }
+        return Ok(url.to_string());
+    }
+    let mut resolved = (host, port.unwrap_or(80))
+        .to_socket_addrs()
+        .map_err(|_| ExternalUrlError::DnsResolutionFailed)?;
+    let mut count = 0usize;
+    for addr in resolved.by_ref() {
+        count += 1;
+        if is_non_public_ip(addr.ip()) {
+            return Err(ExternalUrlError::LocalTarget);
+        }
+    }
+    if count == 0 {
+        return Err(ExternalUrlError::DnsResolutionFailed);
     }
     Ok(url.to_string())
 }
@@ -1008,6 +1130,8 @@ mod tests {
             Ok("https://example.com/docs?a=1".to_string())
         );
         assert!(validate_external_http_url("http://8.8.8.8:8080/x").is_ok());
+        assert!(validate_external_http_url("https://[2001:4860:4860::8888]/x").is_ok());
+        assert!(validate_external_http_url("http://[2606:4700:4700::1111]:8080/x").is_ok());
     }
 
     #[test]
@@ -1019,12 +1143,27 @@ mod tests {
             "https://user:pass@example.com",
             "https://localhost:5173",
             "http://127.0.0.1",
+            "http://127.1",
+            "http://2130706433",
+            "http://0x7f.0.0.1",
+            "http://0177.0.0.1",
             "http://192.168.1.1",
             "http://169.254.169.254/latest/meta-data/",
             "http://10.0.0.1",
+            "http://100.64.0.1",
             "https://[::1]/",
+            "https://[::]/",
+            "http://[fc00::1]",
+            "http://[fd12:3456::1]",
+            "http://[fe80::1]",
+            "http://[2001:db8::1]",
+            "http://[::ffff:127.0.0.1]",
+            "http://[::ffff:192.168.1.1]",
+            "http://[64:ff9b::127.0.0.1]",
+            "https://[2001:4860:4860::8888%25eth0]/",
             "https://example.com:70000",
             "https://example.com:abc",
+            "https://[2001:4860:4860::8888]:abc",
         ] {
             assert!(
                 validate_external_http_url(bad).is_err(),

@@ -3,6 +3,7 @@
 <h1>Fenestra · 只是个壳</h1>
 
 <p align="center">
+  <a href="https://github.com/codecloud-dev/Fenestra"><img src="https://img.shields.io/badge/%E7%8A%B6%E6%80%81-%E5%8F%AF%E8%B7%91-2ea043?style=for-the-badge" alt="状态：可跑"></a>
   <a href="https://github.com/codecloud-dev/Fenestra"><img src="https://img.shields.io/badge/Fenestra-%E5%8F%AA%E6%98%AF%E4%B8%AA%E5%A3%B3_%E5%85%B6%E4%BD%99%E7%9A%86%E6%8F%92%E4%BB%B6-8a7bff?style=for-the-badge&logo=github&logoColor=white" alt="Fenestra: 只是个壳 其余皆插件"></a>
   <a href="https://github.com/codecloud-dev/Fenestra/blob/main/README.md"><img src="https://img.shields.io/badge/Rust-%E5%AE%89%E5%85%A8%E9%97%B8%E9%97%A8-14181A?style=for-the-badge&logo=rust&logoColor=CE412B" alt="Rust: 安全闸门"></a>
   <a href="https://github.com/codecloud-dev/Fenestra/blob/main/README.md"><img src="https://img.shields.io/badge/TypeScript-%E6%8F%92%E4%BB%B6%E5%86%85%E6%A0%B8-14181A?style=for-the-badge&logo=typescript&logoColor=3178C6" alt="TypeScript: 插件内核"></a>
