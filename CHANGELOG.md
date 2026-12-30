@@ -1,3 +1,9 @@
+## [0.3.2.0101] - 2026-12-30
+
+### 修复
+- 桌面构建 CI：`tauri.conf.json` 不再硬编码四段版本，改由 Tauri v2 从 `Cargo.toml` 读取 semver 三段 `0.3.2`，解决 `version must be a semver string` 导致 Windows exe / Linux deb 构建在配置解析阶段即失败的问题。四段版本继续在 README / CHANGELOG / tag / Release 体现。
+- SSRF 校验按解析后 `IpAddr` 判私有段并放开公网 IPv6（`4ef999f`）。
+
 # 变更记录 / Changelog
 
 > 格式：按版本倒序。所有「通过」均来自真实执行，不写未验证的性能数字、不承诺工期。
